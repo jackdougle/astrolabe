@@ -16,6 +16,8 @@ export interface TermPane {
   integrated: boolean; atPrompt: boolean; exited: boolean;
   /** Hidden (⌘U): when it was. It keeps its place in its tab and its program keeps running; it is only off screen. */
   hidden?: number;
+  /** A name given to it (double-click its tab, or right-click > Rename). Shown in place of folder and program. */
+  title?: string;
 }
 export interface OpenFile {
   path: string; rendered: boolean;
@@ -218,6 +220,8 @@ interface State {
   toggleRendered(paneId: string, path: string): void;
   setDirty(path: string, dirty: boolean): void;
   renamePath(from: string, to: string): void;
+  /** Names a terminal; an empty name takes it back to folder and program. */
+  renameTerm(id: string, title: string): void;
   setSidebar(patch: Partial<State['sidebar']>): void;
   openPalette(mode: PaletteMode): void;
   closePalette(): void;
@@ -328,7 +332,7 @@ export const useStore = create<State>((set, get) => ({
     if (settings.restoreSession && (session?.tabs?.length || session?.editors?.root)) {
       const panes: Record<string, Pane> = {};
       for (const p of Object.values((session.panes ?? {}) as Record<string, any>)) {
-        if (p.kind === 'terminal') panes[p.id] = { ...makeTerm(p.cwd), id: p.id };
+        if (p.kind === 'terminal') panes[p.id] = { ...makeTerm(p.cwd), id: p.id, ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}) };
         else panes[p.id] = { id: p.id, kind: 'editor', files: p.files ?? [], active: p.active ?? null, reveal: null };
       }
       const layout = adopt({ ...session, panes });
@@ -907,6 +911,12 @@ export const useStore = create<State>((set, get) => ({
     api.app.unsavedCount(Object.values(next).filter(Boolean).length);
   },
 
+  renameTerm(id, title) {
+    const p = get().panes[id];
+    if (p?.kind !== 'terminal') return;
+    const name = title.trim().slice(0, 80);
+    set({ panes: { ...get().panes, [id]: { ...p, title: name || undefined } } });
+  },
   renamePath(from, to) {
     const s = get();
     const move = (p: string) => (p === from || p.startsWith(from + '/') ? to + p.slice(from.length) : p);
@@ -1191,6 +1201,7 @@ function shortDir(dir: string) {
 }
 /** A terminal is named for where you are and what you are running there: "~/project terminal", "~/project claude". */
 export function termLabel(p: TermPane): { dir: string; app: string } {
+  if (p.title) return { dir: '', app: p.title };
   return { dir: shortDir(tildify(p.gitRoot ?? p.cwd)), app: p.running ? appName(p.command) : 'terminal' };
 }
 
@@ -1207,7 +1218,7 @@ useStore.subscribe((s, prev) => {
     if (!st.tabs.length && !st.editors.root) return;
     const panes: Record<string, unknown> = {};
     for (const p of Object.values(st.panes)) {
-      panes[p.id] = p.kind === 'terminal' ? { id: p.id, kind: p.kind, cwd: p.cwd } : { id: p.id, kind: p.kind, files: p.files, active: p.active };
+      panes[p.id] = p.kind === 'terminal' ? { id: p.id, kind: p.kind, cwd: p.cwd, title: p.title } : { id: p.id, kind: p.kind, files: p.files, active: p.active };
     }
     api.state.save({ session: { tabs: st.tabs.filter((t) => !st.leaving[t.id]), activeTab: st.activeTab, panes, editors: st.editors, focus: st.focus, areas: st.areas, termCwd: st.termCwd }, sidebar: st.sidebar });
   }, 500);

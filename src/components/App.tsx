@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { api, basename, tildify } from '../lib/api';
-import { attachPaths, closeFileTab, handleShortcut, newFileBeside, pathsOf, pickAndAttach, runCommand, shortcutLabel, updateApp } from '../lib/commands';
+import { attachPaths, closeFileTab, handleShortcut, newFileBeside, pathsOf, pickAndAttach, renameEntry, runCommand, shortcutLabel, updateApp } from '../lib/commands';
 import { areaRects, computeLayout, DividerRect, editorHeaderColumns, findSplit, keepLeaves, leafShares, LayoutNode, leaves } from '../lib/layout';
 import { carry, docking } from '../lib/dock';
 import { graphRoot, isGraph } from '../lib/graph';
@@ -461,7 +461,7 @@ function TabBlock({ tab, ids, panes, leaving, n, front, focused, onScreen }: { t
   // Right-click: split beside the tab in front, combine with it, or give one terminal a tab of its own.
   const onMenu = async (e: React.MouseEvent) => {
     e.preventDefault();
-    if (gone || !api.app.tabMenu) return;
+    if (gone) return;
     const seg = (e.target as HTMLElement).closest<HTMLElement>('.toptab')?.dataset.flip;
     const s = useStore.getState();
     const groups = tabGroups(s);
@@ -469,8 +469,14 @@ function TabBlock({ tab, ids, panes, leaving, n, front, focused, onScreen }: { t
     const clicked = groups.findIndex((t) => t.id === tab.id);
     const join = current >= 0 && clicked >= 0 && current !== clicked;
     const split = join && s.focus === 'terminal';
-    const pick = await api.app.tabMenu({ join, split, part: shownTerms(s, tab).length > 1 });
+    const pick = await api.app.menu([
+      { id: 'rename', label: 'Rename Terminal' }, null,
+      { id: 'split', label: 'Split view', enabled: split }, { id: 'join', label: 'Combine with Current Tab', enabled: join },
+      { id: 'part', label: 'Move Terminal to Its Own Tab', enabled: shownTerms(s, tab).length > 1 }, null,
+      { id: 'close', label: 'Close Tab' },
+    ]);
     const st = useStore.getState();
+    if (pick === 'rename') { bus.emit('tab.rename', seg && ids.includes(seg) ? seg : tab.activePane); return; }
     if (pick === 'split' && split && st.activeTab === s.activeTab && st.focus === 'terminal') {
       st.joinTab(tab.id, s.activeTab, { edge: clicked < current ? 'left' : 'right' });
     } else if (pick === 'join') st.joinTab(tab.id, st.activeTab);
@@ -524,17 +530,26 @@ function TermSeg(props: SegProps & { pane: TermPane; finished: 'ok' | 'failed' |
   const { pane: p, finished, active, weight } = props;
   const [entering, entered] = useEntering();
   const l = termLabel(p);
-  const tabLabel = p.running && p.command?.trim() ? l.app : '>_';
+  const tabLabel = p.title || (p.running && p.command?.trim()) ? l.app : '>_';
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => bus.on('tab.rename', (id: string) => { if (id === p.id) setRenaming(true); }), [p.id]);
+  const named = (name: string | null) => {
+    setRenaming(false);
+    if (name !== null && name.trim() !== `${l.dir ? `${l.dir} ` : ''}${tabLabel}`.trim()) useStore.getState().renameTerm(p.id, name);
+    focusFront();
+  };
   const running = p.running && !p.waiting;
   const failed = !p.running && !!p.lastExit;
   const close = () => { useStore.getState().closePane(p.id); focusFront(); };
   const lifted = useDocking()?.pane === p.id;
   return (
-    <div className={`toptab${lifted ? ' is-lifted' : ''}${running ? ' is-running' : ''}${finished ? ` is-finished is-${finished}` : ''}${segClass(props, entering)}`} style={{ flexGrow: weight }} title={`${l.dir} ${l.app}`} data-flip={p.id}
-      onAnimationEnd={entered}
+    <div className={`toptab${lifted ? ' is-lifted' : ''}${running ? ' is-running' : ''}${finished ? ` is-finished is-${finished}` : ''}${segClass(props, entering)}`} style={{ flexGrow: weight }} title={`${l.dir} ${l.app}`.trim()} data-flip={p.id}
+      onAnimationEnd={entered} onDoubleClick={() => setRenaming(true)}
       onAuxClick={(e) => { if (e.button === 1) close(); }}>
       <span className={`tab-mark${running ? ' is-running' : finished === 'ok' ? ' is-ok' : failed || finished === 'failed' ? ' is-failed' : ''}`} />
-      <span className="toptab-text is-path"><span className="top-dir">{l.dir ? `${l.dir} ` : ''}</span><span className="top-app">{tabLabel}</span></span>
+      {renaming
+        ? <TabRename initial={p.title ?? `${l.dir ? `${l.dir} ` : ''}${tabLabel}`} onDone={named} />
+        : <span className="toptab-text is-path"><span className="top-dir">{l.dir ? `${l.dir} ` : ''}</span><span className="top-app">{tabLabel}</span></span>}
       <button className="toptab-close" {...tip('Close terminal', active ? 'pane.close' : undefined)} onMouseDown={(e) => e.stopPropagation()} onClick={close}><Icon name="x" size={11} /></button>
     </div>
   );
@@ -564,6 +579,17 @@ function FileTab({ pane, path, temp, dirty, hint, active, shown, leaving }: { pa
   // Changes made to it from outside are waiting to be looked at (review.ts).
   const changes = useSyncExternalStore(onChanges, () => waiting(fileEntry(path)?.model));
   const close = () => closeFileTab(pane, path);
+  // Renaming the tab renames the file. A name typed without an extension keeps the file's own.
+  const [renaming, setRenaming] = useState(false);
+  const name = basename(path);
+  const ext = /\.[^.]+$/.exec(name)?.[0] ?? '';
+  const named = async (typed: string | null) => {
+    setRenaming(false);
+    focusFront();
+    const next = typed?.replace(/\//g, '').trim();
+    if (!next || next === name) return;
+    await renameEntry(path, next.includes('.') || !ext ? next : next + ext);
+  };
   // A code file shows its language's mark, a little larger than the page a note shows.
   const icon = isGraph(path) ? 'graph' : fileIconName(path);
   const lang = icon !== 'graph' && icon !== 'file';
@@ -571,8 +597,12 @@ function FileTab({ pane, path, temp, dirty, hint, active, shown, leaving }: { pa
     e.preventDefault();
     if (leaving) return;
     const split = !!fileSplitSide(useStore.getState(), pane, path);
-    const pick = await api.fs.headerMenu({ split });
-    if (pick === 'newFile') newFileBeside(path);
+    const pick = await api.app.menu([
+      ...(isGraph(path) ? [] : [{ id: 'rename', label: 'Rename File' }, null]),
+      { id: 'split', label: 'Split view', enabled: split }, { id: 'newFile', label: 'New File' },
+    ]);
+    if (pick === 'rename') setRenaming(true);
+    else if (pick === 'newFile') newFileBeside(path);
     else if (pick === 'split' && split) { useStore.getState().splitFileView(pane, path); focusFront(); }
   };
   // The other editor's stretch of the row under a point, if any.
@@ -607,15 +637,45 @@ function FileTab({ pane, path, temp, dirty, hint, active, shown, leaving }: { pa
   };
   return (
     <div className={`toptab filetab${temp ? ' is-temp' : ''}${active ? ' is-active' : ''}${shown ? ' is-shown' : ''}${entering ? ' is-entering' : ''}${leaving ? ' is-leaving' : ''}`} title={isGraph(path) ? `Graph of the notes in ${tildify(graphRoot(path))}` : tildify(path)} data-flip={path}
-      onAnimationEnd={entered} onContextMenu={onMenu} onMouseDown={down} onDoubleClick={() => useStore.getState().keepFile(path, pane)}
+      onAnimationEnd={entered} onContextMenu={onMenu} onMouseDown={down} onDoubleClick={() => {
+        // A temporary tab is kept by a double click (as before); a kept one is renamed.
+        if (temp) useStore.getState().keepFile(path, pane);
+        else if (!isGraph(path) && !leaving) setRenaming(true);
+      }}
       onAuxClick={(e) => { if (e.button === 1) close(); }}>
       {/* A file with unsaved changes has no mark of its own: its page glows and pulses, as a terminal's dot does while it works. */}
       <span className={`tab-file${lang ? ' is-lang' : ''}${dirty ? ' is-dirty' : ''}${changes ? ' has-changes' : ''}`} title={dirty ? 'Unsaved changes' : changes ? 'Changed from outside: look it over' : undefined}><Icon name={icon} size={lang ? 14 : 12} /></span>
-      <span className="toptab-text"><span className="top-app filetab-name">{isGraph(path) ? 'Graph' : basename(path)}</span></span>
+      {renaming
+        ? <TabRename initial={name} select={[0, name.length - ext.length]} onDone={named} />
+        : <span className="toptab-text"><span className="top-app filetab-name">{isGraph(path) ? 'Graph' : basename(path)}</span></span>}
       {hint && <span className="toptab-key" data-key={hint} />}
       <button className={`toptab-close filetab-close${dirty ? ' is-dirty' : ''}`} {...tip(dirty ? 'Unsaved changes. Close without saving' : 'Close', active ? 'pane.close' : undefined)}
         onMouseDown={(e) => e.stopPropagation()} onClick={close}><Icon name="x" size={11} /></button>
     </div>
+  );
+}
+
+/** The name of a tab being changed, in place: Enter or leaving the field keeps it, Escape leaves it as it was. */
+function TabRename({ initial, select, onDone }: { initial: string; select?: [number, number]; onDone: (name: string | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  const born = useRef(0);
+  useLayoutEffect(() => { const el = ref.current; if (!el) return; born.current = performance.now(); el.focus(); el.setSelectionRange(select?.[0] ?? 0, select?.[1] ?? initial.length); }, []);
+  const finish = (value: string | null) => { if (done.current) return; done.current = true; onDone(value); };
+  return (
+    <input ref={ref} className="tab-rename" defaultValue={initial} spellCheck={false} aria-label="Tab name"
+      onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(e.currentTarget.value); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+      }}
+      onBlur={(e) => {
+        // The click that opened the field hands the keyboard to its pane a frame later; the field takes it back.
+        const el = e.currentTarget;
+        if (performance.now() - born.current < 400) { requestAnimationFrame(() => { if (!done.current) el.focus(); }); return; }
+        finish(el.value);
+      }} />
   );
 }
 

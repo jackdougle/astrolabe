@@ -122,6 +122,13 @@ body.is-resizing .zone { transition: none; }
 /* The block's number, at its end: ⌘ and that digit bring the tab to the front. */
 .tab-num { flex: none; display: grid; place-items: center; padding: 0 7px 0 6px; font: 10.5px var(--mono); color: var(--faint); cursor: default; }
 .tab-num::before { content: attr(data-key); }
+/* Beside the segment it ends, the number takes that segment's ground, so the tab reads as one piece. */
+.tab-num { transition: background-color 0.2s ease; }
+.tab-group > .toptab.is-active + .tab-num { background: var(--surface); }
+.tab-group > .toptab.is-shown + .tab-num { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .tab-num { background: transparent; }
+/* A tab's name being changed (double-click it, or right-click > Rename). */
+.tab-rename { flex: 1; min-width: 0; height: 18px; margin-left: -4px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg-deep); color: var(--text); font: inherit; outline: 0; -webkit-app-region: no-drag; user-select: text; }
 /* A file's tab, over its editor. */
 .toptab.filetab { flex: 0 1 auto; width: 150px; height: 26px; border-radius: 7px; }
 /* The outer tab owns its border. Split segments can fill their share without painting over it. */
