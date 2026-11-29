@@ -28,7 +28,10 @@ interface Held {
  *  (`end` is `start - 1`), it sits above line `start`. */
 export interface Span { id: string; start: number; end: number; old: string[] }
 
-interface State { model: Model; held: Held[]; sub: monacoNs.IDisposable; timer: number; /** An undo or redo has run since the last tidy. */ undone: boolean }
+/** An Accept or Reject that ⌘Z can take back, while the text is still as it left it (`version`). */
+interface Done { reject: boolean; version: number; marks: { start: number; end: number; old: string[]; lines: boolean; tail?: boolean }[]; saved: boolean }
+
+interface State { model: Model; held: Held[]; sub: monacoNs.IDisposable; timer: number; /** An undo or redo has run since the last tidy. */ undone: boolean; done: Done[] }
 
 const states = new Map<Model, State>();
 const watchers = new Set<() => void>();
@@ -48,7 +51,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 function stateOf(model: Model) {
   let st = states.get(model);
   if (!st) {
-    const made: State = { model, held: [], timer: 0, undone: false, sub: model.onDidChangeContent((e) => {
+    const made: State = { model, held: [], timer: 0, undone: false, done: [], sub: model.onDidChangeContent((e) => {
       if (!made.held.length) return;
       if (e.isUndoing || e.isRedoing) made.undone = true;
       // Typing can make a change moot (its lines typed back to what they were). Checked once the typing pauses.
@@ -168,10 +171,12 @@ export function takeOutside(model: Model, base: string, theirs: string, review: 
     floor = s.start;
   }
   const ops = diffLines(mine, lines).map((c) => swap(model, c.a0, c.a1, lines.slice(c.b0, c.b1)));
-  if (ops.length) model.pushEditOperations([], ops, () => null);
+  // One step of its own in the file's undo history: ⌘Z takes back this change, not the one before with it.
+  if (ops.length) { model.pushStackElement(); model.pushEditOperations([], ops, () => null); model.pushStackElement(); }
   window.clearTimeout(st.timer);
   model.deltaDecorations(st.held.map((h) => h.deco), []);
   st.held = [];
+  st.done = [];
   if (review) {
     const now = model.getLinesContent();
     const blank = (line: string) => !line.trim();
@@ -195,10 +200,49 @@ function drop(st: State, ids: string[]) {
   return true;
 }
 
+/** Where the changes `ids` are now, to be marked again if the Accept or Reject about to happen is taken back. */
+function marksOf(st: State, ids: string[]): Done['marks'] {
+  return st.held.filter((h) => ids.includes(h.id)).flatMap((h) => { const s = spanOf(st.model, h); return s ? [{ start: s.start, end: s.end, old: h.old, lines: h.lines, tail: h.tail }] : []; });
+}
+
 /** Keeps a change (or every change): it stays as it is and is no longer marked. */
 export function keep(model: Model, id?: string) {
   const st = states.get(model);
-  if (st && drop(st, id ? [id] : st.held.map((h) => h.id))) changed();
+  if (!st) return;
+  const ids = id ? [id] : st.held.map((h) => h.id);
+  const marks = marksOf(st, ids);
+  if (!drop(st, ids)) return;
+  st.done.push({ reject: false, version: model.getAlternativeVersionId(), marks, saved: false });
+  changed();
+}
+
+/** Whether ⌘Z would take back the last Accept or Reject: one was made, and nothing has been typed since. */
+export function canTakeBack(model: Model | null | undefined) {
+  const st = model ? states.get(model) : null;
+  const top = st?.done[st.done.length - 1];
+  return !!top && top.version === model!.getAlternativeVersionId();
+}
+
+/** Takes back the last Accept or Reject: a rejected change goes back in, and either is marked again, waiting as it
+ *  was. Gives the id of the first change marked again. */
+export function takeBack(model: Model): string | null {
+  const st = states.get(model);
+  if (!st || !canTakeBack(model)) return null;
+  const top = st.done.pop()!;
+  if (top.reject) void model.undo();
+  const ids: string[] = [];
+  const n = model.getLineCount();
+  for (const k of top.marks) {
+    if (k.start < 1 || k.end > n || k.start > n + 1) continue;
+    const id = `c${++seq}`;
+    ids.push(id);
+    st.held.push({ id, deco: mark(model, k.start - 1, Math.max(k.start - 1, k.end)), lines: k.lines, tail: k.tail, old: k.old });
+  }
+  st.undone = false;
+  window.clearTimeout(st.timer);
+  changed();
+  if (top.reject && top.saved) host.save(model);
+  return spans(model).find((s) => ids.includes(s.id))?.id ?? null;
 }
 
 /** Undoes a change (or every one): the lines that were there before come back. A file with nothing unsaved is saved
@@ -209,9 +253,14 @@ export function undo(model: Model, id?: string) {
   const clean = !host.isDirty(model);
   const list = spans(model).filter((s) => !id || s.id === id);
   if (!list.length) return;
+  const marks = marksOf(st, list.map((s) => s.id));
   drop(st, list.map((s) => s.id));
+  // One step in the file's undo history, so ⌘Z (takeBack) can put it all back at once.
+  model.pushStackElement();
   // From the bottom up, one at a time, so the lines above keep their numbers and two that touch cannot collide.
   for (const s of list.sort((a, b) => b.start - a.start || b.end - a.end)) model.pushEditOperations([], [swap(model, s.start - 1, Math.max(s.start - 1, s.end), s.old)], () => null);
+  model.pushStackElement();
+  st.done.push({ reject: true, version: model.getAlternativeVersionId(), marks, saved: clean });
   window.clearTimeout(st.timer);
   tidy(st);
   changed();

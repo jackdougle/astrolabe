@@ -99,7 +99,7 @@ Markdown opens rendered, and ⇧⌘R switches to raw. Both views edit the same t
 
 The change goes straight into the text you're looking at, and you keep typing. Each change is marked until you've looked at it: added lines are green, the lines they replaced are red above them, and each has its own Accept and Reject. A bar at the bottom counts them, has left and right chevrons to step through them, and has Accept all (⌘K) and Reject all (⌥⌘N). It works rendered and raw, for notes and code.
 
-Unsaved typing is never lost. The outside change is merged around it, and saving writes both. If the change lands on lines you've edited but not saved, it goes in like any other and your lines are the red ones above it, so Reject brings them back. Reject puts the old lines back and, if nothing else is unsaved, saves the file so the agent sees it too.
+Unsaved typing is never lost. The outside change is merged around it, and saving writes both. If the change lands on lines you've edited but not saved, it goes in like any other and your lines are the red ones above it, so Reject brings them back. Reject puts the old lines back and, if nothing else is unsaved, saves the file so the agent sees it too. ⌘Z straight after Accept or Reject takes it back, and the change is waiting again.
 
 Settings > Behaviour turns the marks off. Then changes just appear, still merged around your typing.
 

@@ -453,6 +453,15 @@ function ChangesBar({ pane, editor, rich, rendered, loaded }: { pane: string; ed
     if (!m) return;
     if (arg.what === 'keep') keepChanges(m); else if (arg.what === 'undo') undoChanges(m); else go(arg.what === 'prev');
   }), [pane, rendered]);
+  // ⌘Z took back an Accept or Reject (commands.ts): the change it marked again is brought into view.
+  useEffect(() => bus.on('review.reveal', (arg: { pane: string; id: string }) => {
+    if (arg.pane !== pane) return;
+    const ed = editor.current;
+    const s = changeSpans(ed?.getModel()).find((x) => x.id === arg.id);
+    if (!ed || !s) return;
+    if (!rendered) { ed.revealLinesInCenterIfOutsideViewport(Math.max(1, s.start - 1), Math.max(s.start, s.end)); return; }
+    rich.current?.querySelector<HTMLElement>(`.rv-box[data-change="${arg.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }), [pane, rendered]);
   const go = (back: boolean) => {
     const ed = editor.current;
     if (!ed) return;

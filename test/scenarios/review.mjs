@@ -119,6 +119,41 @@ export default async function ({ page, shot, work }) {
   ok('blank lines alone are not a change to look at', s.spans.length === 0, JSON.stringify(s.spans));
   M.splice(2, 2); await write(M);
 
+  // ----- ⌘Z straight after Accept or Reject takes it back -----
+  await rendered(true); await at(600);
+  await page.click('.rich li >> nth=0'); await at(250); await page.keyboard.press('Meta+s'); await at(600);
+  const before = disk();
+  const N = disk(); N[0] = '# Trip north'; N[2] = 'First paragraph, rewritten.';
+  await write(N);
+  s = await st();
+  const waitingNow = s.spans.length;
+  await page.click('.rich li >> nth=0'); await at(250);
+  await page.click('.rich .rv-box >> nth=0 >> .rv-keep'); await at(300);
+  ok('Accept takes one mark away', (await st()).spans.length === waitingNow - 1);
+  await page.keyboard.press('Meta+z'); await at(400);
+  s = await st();
+  ok('⌘Z after Accept: the change is waiting again, text untouched', s.spans.length === waitingNow && eq(s.text, N) && eq(s.spans[0].old, [before[0]]), JSON.stringify(s.spans));
+  await page.click('.rich .rv-box >> nth=1 >> .rv-undo'); await at(900);
+  s = await st();
+  ok('Reject puts the old line back and saves', s.text[2] === before[2] && disk()[2] === before[2] && s.spans.length === waitingNow - 1, JSON.stringify(s.text[2]));
+  await page.keyboard.press('Meta+z'); await at(900);
+  s = await st();
+  ok('⌘Z after Reject: the change is back in, marked, and saved', s.text[2] === N[2] && disk()[2] === N[2] && s.spans.length === waitingNow && !s.dirty && eq(s.spans[1].old, [before[2]]), JSON.stringify([s.text[2], disk()[2], s.dirty, s.spans]));
+  await page.keyboard.press('Meta+z'); await at(400);
+  ok('a further ⌘Z with nothing taken back is the editor\'s own (marks stay)', (await st()).spans.length === waitingNow);
+  await page.keyboard.press('Meta+Shift+z'); await at(300);
+  await page.click('.changes-bar .rv-keep'); await at(300);
+  await page.keyboard.press('Meta+s'); await at(600);
+  await rendered(false); await at(600);
+  const P = disk(); P[0] = '# Trip east'; await write(P);
+  await page.click('.editor-host .rv-pill >> nth=0 >> .rv-keep'); await at(300);
+  await page.click('.editor-host .view-lines'); await page.keyboard.press('Meta+z'); await at(400);
+  s = await st();
+  ok('raw: ⌘Z after Accept brings the mark back', s.spans.length === 1 && s.text[0] === '# Trip east', JSON.stringify(s.spans));
+  await page.click('.changes-bar .rv-keep'); await at(300);
+  const Q = disk(); Q[0] = '# Trip'; await write(Q);
+  await page.click('.changes-bar .rv-keep'); await at(300);
+
   // ----- ⌘Z after a change takes the change and its mark away -----
   await rendered(false); await at(600);
   const G = disk(); G[0] = '# Trip to the coast';

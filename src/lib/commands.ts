@@ -5,7 +5,7 @@ import { leaves } from './layout';
 import { discardFileEdits, fileEntry, moveFiles, releaseFile, saveFile } from './monaco';
 import { printNote } from './printNote';
 import { carried, carry } from './handoff';
-import { waiting } from './review';
+import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
 import { activePane, activeTab, focusedId, hiddenTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
 import { getSession } from './termSession';
@@ -463,6 +463,12 @@ export const commands: Command[] = [
   { id: 'editor.footnote', title: 'Insert a footnote', keys: ['alt+cmd+f'], when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => bus.emit('editor.footnote', editor()!.id) },
   { id: 'editor.uploadImages', title: 'Upload the pictures in this note', when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void uploadNoteImages(editor()!.active!); } },
   { id: 'review.keepAll', title: 'Accept every change made to this file from outside', keys: ['cmd+k', 'alt+cmd+y'], keyWhen: { 'cmd+k': () => !richSelected() }, when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'keep' }) },
+  // ⌘Z straight after an Accept or Reject takes it back: the change is waiting again, marked (review.ts). Otherwise ⌘Z is the editor's own.
+  { id: 'review.takeBack', title: 'Take back the last Accept or Reject', keys: ['cmd+z'], keyWhen: { 'cmd+z': () => inRendered() || inRaw() }, when: () => { const e = editor(); return !!e?.active && canTakeBack(fileEntry(e.active)?.model); }, run: () => {
+    const e = editor()!; const model = fileEntry(e.active!)?.model;
+    const id = model ? takeBack(model) : null;
+    if (id) requestAnimationFrame(() => bus.emit('review.reveal', { pane: e.id, id }));
+  } },
   { id: 'review.undoAll', title: 'Reject every change made to this file from outside', keys: ['alt+cmd+n'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'undo' }) },
   { id: 'review.next', title: 'Go to the next change made from outside', keys: ['alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'next' }) },
   { id: 'review.prev', title: 'Go to the previous change made from outside', keys: ['shift+alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'prev' }) },
