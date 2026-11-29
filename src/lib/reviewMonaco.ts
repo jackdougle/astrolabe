@@ -13,7 +13,7 @@ const HEAD = 32;
 export function attachReview(editor: Editor): () => void {
   const marks = editor.createDecorationsCollection();
   let zones: string[] = [];
-  let pills: { widget: monacoNs.editor.IOverlayWidget; node: HTMLElement; span: Span; above: number }[] = [];
+  let pills: { widget: monacoNs.editor.IOverlayWidget; node: HTMLElement; span: Span; above: number; room: boolean }[] = [];
   let drawn = '';
 
   /** A block of lines that are not in the text: the old ones, in red. They are set and wrapped as the editor's own
@@ -77,7 +77,8 @@ export function attachReview(editor: Editor): () => void {
       const line = Math.min(p.span.start, last);
       // Below the last line when the change sits past the end of the file.
       const top = (p.span.start > last ? editor.getBottomForLineNumber(last) : editor.getTopForLineNumber(line) - p.above) - scroll;
-      p.node.style.top = `${top + 3}px`;
+      // In the strip made for it, or else just over the end of the line above.
+      p.node.style.top = `${p.room ? top + 3 : top - p.node.offsetHeight - 2}px`;
       p.node.style.display = top < -4 || top > height - 12 ? 'none' : '';
     }
   };
@@ -95,7 +96,32 @@ export function attachReview(editor: Editor): () => void {
     const model = editor.getModel();
     const list = model ? spans(model) : [];
     const width = editor.getLayoutInfo().contentWidth;
-    const sig = list.map((s) => `${s.id}:${s.start}-${s.end}:${s.old.length}`).join(';') + `|${model?.uri.toString() ?? ''}|${width}`;
+    // The buttons sit over the end of the line above a change when its words stop short of them, and only otherwise
+    // get a strip of their own, so the text keeps its spacing.
+    const info = editor.getLayoutInfo();
+    const lh = editor.getOption(monaco.editor.EditorOption.lineHeight);
+    let pillWidth = 130;
+    if (model && list.length) {
+      const probe = document.createElement('div');
+      probe.className = 'rv-actions rv-pill';
+      probe.style.visibility = 'hidden';
+      probe.append(button('Accept', 'rv-keep', () => {}), button('Reject', 'rv-undo', () => {}));
+      editor.getDomNode()?.append(probe);
+      pillWidth = probe.offsetWidth || pillWidth;
+      probe.remove();
+    }
+    const left = info.width - 14 - pillWidth - 10;
+    const endOf = (line: number) => info.contentLeft + editor.getOffsetForColumn(line, model!.getLineMaxColumn(line));
+    const rows = (line: number) => Math.round((editor.getBottomForLineNumber(line) - editor.getTopForLineNumber(line)) / lh);
+    const needsRoom = (s: Span) => {
+      const line = Math.min(s.start - 1, model!.getLineCount());
+      if (line < 1) return true;
+      // The buttons are a little taller than a line: the last row of the line above, and the row above that.
+      if (endOf(line) > left || rows(line) > 1) return true;
+      return line > 1 && endOf(line - 1) > left;
+    };
+    const rooms = list.map((s) => (model ? needsRoom(s) : true));
+    const sig = list.map((s, i) => `${s.id}:${s.start}-${s.end}:${s.old.length}:${rooms[i] ? 1 : 0}`).join(';') + `|${model?.uri.toString() ?? ''}|${width}`;
     if (sig === drawn) { place(); return; }
     clear();
     if (!model || !list.length) return;
@@ -107,32 +133,33 @@ export function attachReview(editor: Editor): () => void {
     })));
     const above = new Map<string, number>();
     editor.changeViewZones((acc) => {
-      for (const s of list) {
+      for (const [i, s] of list.entries()) {
+        const head = rooms[i] ? HEAD : 0;
         const before = Math.min(last, s.start - 1);
         // Above each change, a strip for its buttons, and under that the old lines.
         const top = document.createElement('div');
         const old = s.old.length ? block(s.old, 'rv-old') : null;
         const oldHeight = old ? heightOf(old) : 0;
-        if (old) { old.style.marginTop = `${HEAD}px`; old.style.height = `${oldHeight}px`; top.append(old); }
+        if (old) { old.style.marginTop = `${head}px`; old.style.height = `${oldHeight}px`; top.append(old); }
         const margin = document.createElement('div');
         if (old) {
           const bar = document.createElement('div');
           bar.className = 'rv-old-bar';
-          bar.style.cssText = `left:${editor.getLayoutInfo().decorationsLeft}px;top:${HEAD}px;height:${oldHeight}px`;
+          bar.style.cssText = `left:${editor.getLayoutInfo().decorationsLeft}px;top:${head}px;height:${oldHeight}px`;
           margin.append(bar);
         }
-        zones.push(acc.addZone({ afterLineNumber: before, heightInPx: HEAD + oldHeight, domNode: top, marginDomNode: margin, suppressMouseDown: true }));
-        above.set(s.id, HEAD + oldHeight);
+        if (head + oldHeight) zones.push(acc.addZone({ afterLineNumber: before, heightInPx: head + oldHeight, domNode: top, marginDomNode: margin, suppressMouseDown: true }));
+        above.set(s.id, head + oldHeight);
       }
     });
-    for (const s of list) {
+    for (const [i, s] of list.entries()) {
       const node = document.createElement('div');
       node.className = 'rv-actions rv-pill';
       node.dataset.change = s.id;
       node.append(button('Accept', 'rv-keep', () => keep(model, s.id)), button('Reject', 'rv-undo', () => undo(model, s.id)));
       const widget: monacoNs.editor.IOverlayWidget = { getId: () => `astrolabe.review.${s.id}`, getDomNode: () => node, getPosition: () => null };
       editor.addOverlayWidget(widget);
-      pills.push({ widget, node, span: s, above: above.get(s.id) ?? 0 });
+      pills.push({ widget, node, span: s, above: above.get(s.id) ?? 0, room: rooms[i] });
     }
     place();
   };

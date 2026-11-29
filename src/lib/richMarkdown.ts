@@ -390,7 +390,10 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     key: reviewKey,
     state: { init: () => DecorationSet.empty, apply: (tr, set) => (tr.getMeta(reviewKey) as DecorationSet | undefined) ?? set.map(tr.mapping, tr.doc) },
     props: { decorations: (state) => reviewKey.getState(state) },
+    // Typing can lengthen the line over a change's buttons.
+    view: () => ({ update: (v, prev) => { if (v.state.doc !== prev.doc) roomLater(); } }),
   }));
+  let roomLater = () => {};
 
   const editor = await Editor.make()
     .config((ctx) => {
@@ -821,7 +824,37 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     painted = sig;
     view.dispatch(view.state.tr.setMeta(reviewKey, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false));
     numberOld();
+    roomLater();
   };
+  /** Each change's buttons float over the end of the line above it; where that line's words would run under them,
+   *  the box makes a strip for them instead. */
+  const makeRoom = () => {
+    if (destroyed) return;
+    for (const box of view.dom.querySelectorAll<HTMLElement>('.rv-box')) {
+      const acts = box.querySelector<HTMLElement>('.rv-actions');
+      if (!acts) continue;
+      box.classList.remove('needs-room');
+      const r = acts.getBoundingClientRect();
+      const pad = 6;
+      let clash = r.top < view.dom.getBoundingClientRect().top;
+      // The words before the box, nearest first, as far up as the buttons reach.
+      const walker = document.createTreeWalker(view.dom, NodeFilter.SHOW_TEXT);
+      walker.currentNode = box;
+      const range = document.createRange();
+      for (let n = walker.previousNode(); n && !clash; n = walker.previousNode()) {
+        if (!n.textContent?.trim() || (n.parentElement && n.parentElement.closest('.rv-actions'))) continue;
+        range.selectNodeContents(n);
+        const rects = [...range.getClientRects()];
+        if (rects.length && rects.every((x) => x.bottom < r.top - 40)) break;
+        clash = rects.some((x) => x.right > r.left - pad && x.left < r.right + pad && x.bottom > r.top - 1 && x.top < r.bottom + 1);
+      }
+      box.classList.toggle('needs-room', clash);
+    }
+  };
+  let roomFrame = 0;
+  roomLater = () => { if (!roomFrame) roomFrame = requestAnimationFrame(() => { roomFrame = 0; makeRoom(); }); };
+  const roomWatch = new ResizeObserver(() => roomLater());
+  roomWatch.observe(view.dom);
   /** The old lines of a change made inside a list are a list of their own, one layer deeper than the items they stand
    *  for. They take the markers those items have: the same kind of number or bullet for their depth, counting from
    *  the item's own number. */
@@ -904,6 +937,6 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     },
     /** ⌘F's searcher for this note (richFind.ts). */
     finder(report: (f: Found) => void) { return richFinder(view, report); },
-    destroy() { destroyed = true; offChanges(); offFlush(); closeLinkBox(); sub.dispose(); editor.destroy(); },
+    destroy() { destroyed = true; roomWatch.disconnect(); cancelAnimationFrame(roomFrame); offChanges(); offFlush(); closeLinkBox(); sub.dispose(); editor.destroy(); },
   };
 }

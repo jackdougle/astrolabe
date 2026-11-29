@@ -793,8 +793,12 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 /* A list item's tint and bar reach out past its bullet. */
 .rich li.rv-add { --rv-out: calc(1.5em + 11px); }
 /* Above each change, at its right, its buttons; under them what was there before, as wide as the note and set as its text is. */
-.rich .rv-box { display: flex; flex-direction: column; margin: 0.3em 0 0.35em; list-style: none; user-select: none; cursor: default; }
-.rich .rv-box .rv-actions { align-self: flex-end; margin: 1px 1px 5px 0; opacity: 0.86; transition: opacity 0.2s ease; }
+.rich .rv-box { position: relative; display: flex; flex-direction: column; margin: 0.15em 0 0.2em; list-style: none; user-select: none; cursor: default; }
+/* The buttons float just over the end of the line above, and take a strip of their own (.needs-room, richMarkdown.ts)
+   only when that line's words would run under them. */
+.rich .rv-box .rv-actions { position: absolute; right: 1px; bottom: calc(100% + 3px); z-index: 2; opacity: 0.86; transition: opacity 0.2s ease; }
+.rich .rv-box.needs-room { margin-top: 0.3em; }
+.rich .rv-box.needs-room .rv-actions { position: static; align-self: flex-end; margin: 1px 1px 5px 0; }
 .rich .rv-box .rv-actions:hover { opacity: 1; }
 .rich .rv-old { overflow-wrap: anywhere; --rv-tint: color-mix(in srgb, var(--rv-old) 13%, transparent); --rv-bar: var(--rv-old); color: color-mix(in srgb, var(--text) 60%, var(--rv-old)); }
 /* Old list items stand where the list's own do: the box takes the list's full width and its list indents as that one does. */
