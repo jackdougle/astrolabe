@@ -14,7 +14,7 @@ import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose
 import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import { Fragment, Slice } from '@milkdown/kit/prose/model';
+import { DOMSerializer, Fragment, Slice } from '@milkdown/kit/prose/model';
 import type { Node as PMNode } from '@milkdown/kit/prose/model';
 import { canJoin } from '@milkdown/kit/prose/transform';
 import { $prose, getMarkdown, insert } from '@milkdown/kit/utils';
@@ -30,13 +30,16 @@ import { caret, copyLines, deleteLines, lineBelow, moveLines, pairs, selectLines
 import type { Cmd } from './richEditing';
 import { joinNotes, notion, notionRules, taskEnter, toggleBackspace, toggleClick, toggleEnter, toggleMarks, toggleOpen } from './richNotion';
 import { hashBackspace, hashEnter, hashes, hashMark, headingId, headingRule, unhashed } from './richHashes';
-import { imageDrops, imageView } from './richImages';
+import { imageAddress, imageDrops, imageView } from './richImages';
+import { definedLabels, footnoteBackspace, footnoteNumbers, footnotes, insertFootnote, missingLabels, readBlocks } from './richFootnotes';
+import { markdownPaste } from './richPaste';
 import { dropBlank, indentNotes, outdentNotes } from './richIndent';
 import { drawnSelection } from './richSelection';
 import { findMarks, richFinder } from './richFind';
 import type { Finder, Found } from './find';
 import { motion, shift } from './richMotion';
 import { symbolRules } from './richSymbols';
+import { arrows } from './richArrows';
 import { underline, underlineHandler } from './richUnderline';
 import { bus } from './panes';
 import { tables } from './richTables';
@@ -159,7 +162,7 @@ const extras = $prose(() => keymap({
   'Shift-Mod-x': (state, dispatch) => { const strike = state.schema.marks.strike_through; return !!strike && toggleMark(strike)(state, dispatch); }, // ⌘L copies the file's path (commands.ts)
   Enter: (state, dispatch) => slashFile(state, dispatch) || hashEnter(state, dispatch) || toggleEnter(state, dispatch) || taskEnter(state, dispatch),
   'Mod-Enter': (state, dispatch) => toggleOpen(state, dispatch) || toggleTask(state, dispatch) || lineBelow(state, dispatch),
-  Backspace: (state, dispatch) => hashBackspace(state, dispatch) || toggleBackspace(state, dispatch) || dropBlank(state, dispatch),
+  Backspace: (state, dispatch) => footnoteBackspace(state, dispatch) || hashBackspace(state, dispatch) || toggleBackspace(state, dispatch) || dropBlank(state, dispatch),
   // Only the notes the caret is on or the selection touches move; what is nested under them stays where it is (richIndent.ts).
   Tab: indentNotes, 'Shift-Tab': outdentNotes,
   // ⌘K over selected words asks for an address to link them to; ⇧⌘V links them to the address on the clipboard.
@@ -361,7 +364,7 @@ const linkPaste = $prose(() => new Plugin({
   },
 }));
 
-export interface RichHandle { focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; readOnly: boolean }
+export interface RichHandle { footnote(): void; focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; readOnly: boolean }
 
 /** The language tag of a block shown as its Markdown source, for text the rendered view has no way to show. */
 const SOURCE = 'astrolabe:source';
@@ -426,7 +429,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     })
     // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts.
     .use(commonmark.filter((plugin) => plugin !== wrapInBlockquoteInputRule && plugin !== wrapInHeadingInputRule)).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(collapseLinks).use(hashMark).use(headingRule)
-    .use(history).use(linkPaste).use(clipboard).use(listener).use(extras).use(pairs).use(notionRules).use(emojiRule).use(symbolRules).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(caret).use(reviewMarks).use(findMarks)
+    .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
     .create();
 
   // The file and the note are kept in step block by block. Each top-level block of the note is tied to the
@@ -486,13 +489,18 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) { line += 1; if (lines.has(line)) at.push(i + 1); }
     return at.map((from, i) => text.slice(from, at[i + 1] ?? text.length));
   };
+  let labels = new Set<string>(); // the footnotes the file writes (richFootnotes.ts)
+  /** What a stretch was read as depends on its text and on the footnotes it refers to that are written elsewhere. */
+  const readKey = (src: string, missing: string[]) => (missing.length ? `${src}\u0000${missing.join(' ')}` : src);
   const blocksOf = (src: string) => {
-    let nodes = read.get(src);
+    const missing = missingLabels(src, labels);
+    const key = readKey(src, missing);
+    let nodes = read.get(key);
     if (nodes) return nodes;
     nodes = [];
     if (src.trim()) {
       try {
-        parse(relaxLists(src)).forEach((node) => { nodes!.push(node); });
+        nodes = readBlocks(relaxLists(src), missing, parse);
         if (!nodes.length || fingerprint(write(nodes)) !== fingerprint(src)) nodes = [];
       } catch { nodes = []; }
       if (!nodes.length) nodes = [schema.nodes.code_block.create({ language: SOURCE }, schema.text(src.replace(/^(?:[ \t]*\r?\n)+/, '').replace(/\s+$/, '')))];
@@ -506,7 +514,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
       nodes = [...empty(lead), ...nodes, ...empty(tail - 2)];
       if (nodes.length === 1) known.set(nodes[0], src);
     }
-    read.set(src, nodes);
+    read.set(key, nodes);
     return nodes;
   };
   // A heading with the caret in it shows its #s (richHashes.ts) and is otherwise the block it was.
@@ -518,9 +526,10 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
   const load = (text: string) => {
     const parts = split(text);
     front = parts.front;
+    labels = definedLabels(parts.body);
     segs = cut(parts.body).map((src) => ({ src, nodes: blocksOf(src) }));
-    const keep = new Set(segs.map((seg) => seg.src));
-    for (const src of read.keys()) if (!keep.has(src)) read.delete(src);
+    const keep = new Set(segs.map((seg) => readKey(seg.src, missingLabels(seg.src, labels))));
+    for (const key of read.keys()) if (!keep.has(key)) read.delete(key);
     let next = segs.flatMap((seg) => seg.nodes);
     if (!next.length) next = [schema.nodes.paragraph.create()];
     const now = topNodes();
@@ -559,7 +568,8 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
       i += nodes.length;
       if (nodes.every((node, k) => node === seg.nodes[k])) continue;
       seg.nodes = nodes;
-      if (read.has(seg.src)) read.set(seg.src, nodes);
+      const key = readKey(seg.src, missingLabels(seg.src, labels));
+      if (read.has(key)) read.set(key, nodes);
       if (nodes.length === 1) known.set(nodes[0], seg.src);
     }
   };
@@ -683,21 +693,41 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     el.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(); });
     return el;
   };
-  const box = (s: Span) => () => {
+  /** Lines that are not in the note (what was there before), rendered as the note renders its
+   *  own: links, emphasis and lists look as they did. Lines that cannot be read that way are shown as written. */
+  const preview = (el: HTMLElement, lines: string[]) => {
+    // Lines cut from inside a list keep their indent, which on their own would read as code.
+    const indent = Math.min(...lines.filter((line) => line.trim()).map((line) => /^[ \t]*/.exec(line)![0].length));
+    const text = lines.map((line) => line.slice(Number.isFinite(indent) ? indent : 0)).join('\n');
+    try {
+      const nodes = text.trim() ? readBlocks(relaxLists(text), missingLabels(text, labels), parse) : [];
+      if (!nodes.length || fingerprint(write(nodes)) !== fingerprint(text)) throw new Error('shown as written');
+      el.append(DOMSerializer.fromSchema(schema).serializeFragment(Fragment.fromArray(nodes)));
+    } catch { el.classList.add('is-source'); el.textContent = lines.join('\n'); return; }
+    const file = root.dataset.file;
+    el.querySelectorAll('img').forEach((img) => { img.src = imageAddress(img.getAttribute('src') ?? '', file ? dirname(file) : '/'); });
+    const numbers = footnoteNumbers(view.state.doc);
+    el.querySelectorAll<HTMLElement>('sup[data-label]').forEach((sup) => { sup.textContent = String(numbers.get(sup.dataset.label!.toLowerCase()) ?? sup.dataset.label); });
+    el.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest('a');
+      if (!a) return;
+      e.preventDefault(); e.stopPropagation();
+      void openLink(a.getAttribute('href') ?? '', file ? dirname(file) : appInfo.home);
+    });
+  };
+  const box = (s: Span, lines: string[]) => () => {
     const el = document.createElement('div');
-    el.className = `rv-box${s.offer ? ' is-offer' : ''}${(s.offer ?? s.old).length ? '' : ' is-bare'}`;
+    el.className = 'rv-box';
     el.contentEditable = 'false';
     el.dataset.change = s.id;
     const acts = document.createElement('div');
     acts.className = 'rv-actions';
-    if (s.offer) acts.append(button('Use this', 'rv-undo', () => undoChange(model, s.id)), button('Keep mine', 'rv-keep', () => keepChange(model, s.id)));
-    else acts.append(button('Keep', 'rv-keep', () => keepChange(model, s.id)), button('Undo', 'rv-undo', () => undoChange(model, s.id)));
+    acts.append(button('Accept', 'rv-keep', () => keepChange(model, s.id)), button('Reject', 'rv-undo', () => undoChange(model, s.id)));
     el.append(acts);
-    const lines = s.offer ?? s.old;
     if (lines.length) {
       const text = document.createElement('div');
-      text.className = s.offer ? 'rv-new' : 'rv-old';
-      text.textContent = lines.join('\n');
+      text.className = 'rv-old';
+      preview(text, lines);
       el.append(text);
     }
     return el;
@@ -725,7 +755,15 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     let sig = '';
     for (const s of list) {
       const marked: { from: number; to: number }[] = [];
-      if (s.end >= s.start) {
+      let old = s.old;
+      // A line of a code block or a table means nothing by itself (a comment would read as a heading, a row as loose
+      // text), so a change inside one shows the whole block as it was.
+      const whole = blocks.find((b) => (b.node.type.name === 'code_block' || b.node.type.name === 'table') && b.l0 < s.start && s.start <= b.l1 && s.end <= b.l1);
+      if (whole) {
+        const all = model.getLinesContent();
+        old = [...all.slice(whole.l0 - 1, s.start - 1), ...s.old, ...all.slice(Math.max(s.end, s.start - 1), whole.l1)];
+        marked.push({ from: whole.from, to: whole.to });
+      } else if (s.end >= s.start) {
         for (const b of blocks) {
           if (b.l0 > s.end || s.start > b.l1) continue;
           let items: { from: number; to: number }[] | null = null;
@@ -740,12 +778,12 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
           marked.push(...(items ?? [{ from: b.from, to: b.to }]));
         }
       }
-      for (const m of marked) decos.push(Decoration.node(m.from, m.to, { class: s.offer ? 'rv-mine' : 'rv-add' }));
-      // What was taken out is shown above the change; what is offered, below your own lines.
+      for (const m of marked) decos.push(Decoration.node(m.from, m.to, { class: 'rv-add' }));
+      // What was taken out is shown above the change.
       const next = blocks.find((b) => b.l1 >= s.start);
-      const at = s.offer ? (marked.length ? marked[marked.length - 1].to : next ? next.from : pos) : (marked.length ? marked[0].from : next ? next.from : pos);
-      decos.push(Decoration.widget(at, box(s), { side: s.offer ? 1 : -1, key: `${s.id}:${(s.offer ?? s.old).length}`, ignoreSelection: true, stopEvent: () => true }));
-      sig += `${s.id}@${at}:${marked.map((m) => `${m.from}-${m.to}`).join(',')};`;
+      const at = marked.length ? marked[0].from : next ? next.from : pos;
+      decos.push(Decoration.widget(at, box(s, old), { side: -1, key: `${s.id}:${old.join('\n')}`, ignoreSelection: true, stopEvent: () => true }));
+      sig += `${s.id}:${old.join('\n')}@${at}:${marked.map((m) => `${m.from}-${m.to}`).join(',')};`;
     }
     if (sig === painted) return;
     painted = sig;
@@ -761,7 +799,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
   (root as any).__probe = (text: string) => {
     const { body } = split(text);
     const parts = cut(body);
-    const source = parts.filter((src) => { const nodes = blocksOf(src); read.delete(src); return nodes.length === 1 && nodes[0].attrs.language === SOURCE; });
+    const source = parts.filter((src) => { const nodes = blocksOf(src); read.delete(readKey(src, missingLabels(src, labels))); return nodes.length === 1 && nodes[0].attrs.language === SOURCE; });
     let whole = true;
     try { const all: PMNode[] = []; parse(relaxLists(body)).forEach((node) => { all.push(node); }); whole = fingerprint(write(all)) === fingerprint(body); } catch { whole = false; }
     const why = (src: string, out: string) => { const x = fingerprint(src), y = fingerprint(out); let i = 0; while (i < x.length && x[i] === y[i]) i += 1; return `${x.slice(Math.max(0, i - 30), i + 30)} | ${y.slice(Math.max(0, i - 30), i + 30)}`; };
@@ -776,6 +814,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
 
   return {
     get readOnly() { return readOnly; },
+    footnote() { insertFootnote(view); },
     focus() { try { editor.action((ctx) => ctx.get(editorViewCtx).focus()); } catch {} },
     /** Caret on an empty paragraph at the end, adding one if the note ends in text. */
     focusEnd() {

@@ -1,7 +1,7 @@
 // Changes made to an open file from outside the editor (an agent, a script, another program) go into the text you
 // are looking at, typing included, and are marked there until you have looked at them: what was added is tinted
 // green, what was taken out is shown in red above it, and each can be kept or undone on its own. Where the outside
-// change falls on lines with unsaved typing of yours, your lines stay and the other version is offered beside them.
+// change falls on lines with unsaved typing of yours it goes in the same way, with your lines in red: Undo has them back.
 //
 // This file holds which changes are waiting and where they are; the two views draw them (reviewMonaco.ts for the
 // raw view and code, the bridge in richMarkdown.ts for a rendered note).
@@ -22,13 +22,11 @@ interface Held {
   tail?: boolean;
   /** The lines that were there before. */
   old: string[];
-  /** Set when the change was NOT made, because it fell on unsaved typing: the lines the other side has there. */
-  offer?: string[];
 }
 
 /** A change as the views see it: lines `start`..`end` of the text, counted from 1. With no lines of its own
  *  (`end` is `start - 1`), it sits above line `start`. */
-export interface Span { id: string; start: number; end: number; old: string[]; offer?: string[] }
+export interface Span { id: string; start: number; end: number; old: string[] }
 
 interface State { model: Model; held: Held[]; sub: monacoNs.IDisposable; timer: number; /** An undo or redo has run since the last tidy. */ undone: boolean }
 
@@ -82,12 +80,12 @@ function spanOf(model: Model, h: Held): Span | null {
   if (h.lines) {
     // Its lines, unless an edit that replaced them all has left the mark as a point in the middle of some other line.
     const point = line === r.endLineNumber && r.startColumn === r.endColumn;
-    if (!point || model.getLineMaxColumn(line) === 1) return { id: h.id, start: line, end: r.endLineNumber, old: h.old, offer: h.offer };
-    return { id: h.id, start: line, end: line - 1, old: h.old, offer: h.offer };
+    if (!point || model.getLineMaxColumn(line) === 1) return { id: h.id, start: line, end: r.endLineNumber, old: h.old };
+    return { id: h.id, start: line, end: line - 1, old: h.old };
   }
   // Nothing of its own: above the line it is on, or below the last line when it marks the end of the file.
   const at = h.tail && line === model.getLineCount() ? line + 1 : line;
-  return { id: h.id, start: at, end: at - 1, old: h.old, offer: h.offer };
+  return { id: h.id, start: at, end: at - 1, old: h.old };
 }
 
 /** The changes waiting in a file, top to bottom. */
@@ -111,9 +109,9 @@ function tidy(st: State) {
     const s = spanOf(st.model, h);
     if (!s) return false;
     const now = s.end >= s.start ? all.slice(s.start - 1, s.end) : [];
-    let moot = same(now, h.offer ?? h.old);
+    let moot = same(now, h.old);
     // ⌘Z after a change puts its old lines back beside the mark, which is left with no lines of its own.
-    if (!moot && undone && !h.offer && !now.length && h.old.length) {
+    if (!moot && undone && !now.length && h.old.length) {
       moot = same(all.slice(s.start - 1, s.start - 1 + h.old.length), h.old) || same(all.slice(Math.max(0, s.start - 1 - h.old.length), s.start - 1), h.old);
     }
     if (moot) gone.push(h.deco);
@@ -151,35 +149,37 @@ function mark(model: Model, b0: number, b1: number): string {
 
 /** The file changed on disk: `base` is what was there before (the text the editor last read or wrote), `theirs`
  *  what is there now. Puts the change into the model, around any unsaved typing, and (with `review`) marks what
- *  changed. Returns how many places could not be changed because unsaved typing is on the same lines. */
+ *  changed. Where both fall on the same lines, a marked change goes in over the typing, which is then what Undo
+ *  brings back; unmarked, the typing stays, since nothing could bring it back. Returns how many such places there were. */
 export function takeOutside(model: Model, base: string, theirs: string, review: boolean): { clashes: number; changed: boolean } {
   const st = stateOf(model);
   const mine = model.getLinesContent();
   const baseLines = linesOf(base);
   const merged = same(mine, baseLines) ? { lines: linesOf(theirs), clashes: [] } : merge3(baseLines, mine, linesOf(theirs));
+  const lines = merged.lines.slice();
+  if (review) for (const c of [...merged.clashes].reverse()) lines.splice(c.m0, c.m1 - c.m0, ...c.theirs);
   // The text as it would be had none of the changes still waiting been made.
   const orig = mine.slice();
-  const done = spans(model).filter((s) => !s.offer).sort((a, b) => b.start - a.start);
+  const done = spans(model).sort((a, b) => b.start - a.start);
   let floor = Infinity;
   for (const s of done) {
     if (s.end >= floor) continue; // two that ran into each other: the upper one is left as it is
     orig.splice(s.start - 1, Math.max(0, s.end - s.start + 1), ...s.old);
     floor = s.start;
   }
-  const ops = diffLines(mine, merged.lines).map((c) => swap(model, c.a0, c.a1, merged.lines.slice(c.b0, c.b1)));
+  const ops = diffLines(mine, lines).map((c) => swap(model, c.a0, c.a1, lines.slice(c.b0, c.b1)));
   if (ops.length) model.pushEditOperations([], ops, () => null);
   window.clearTimeout(st.timer);
-  // Offers already made stay where their marks have moved to; everything else is worked out afresh.
-  const offers = st.held.filter((h) => h.offer && model.getDecorationRange(h.deco));
-  model.deltaDecorations(st.held.filter((h) => !offers.includes(h)).map((h) => h.deco), []);
-  st.held = offers;
+  model.deltaDecorations(st.held.map((h) => h.deco), []);
+  st.held = [];
   if (review) {
     const now = model.getLinesContent();
+    const blank = (line: string) => !line.trim();
     for (const c of diffLines(orig, now)) {
-      st.held.push({ id: `c${++seq}`, deco: mark(model, c.b0, c.b1), lines: c.b1 > c.b0, tail: c.b1 === c.b0 && c.b0 >= now.length, old: orig.slice(c.a0, c.a1) });
-    }
-    for (const c of merged.clashes) {
-      st.held.push({ id: `c${++seq}`, deco: mark(model, c.m0, c.m1), lines: c.m1 > c.m0, tail: c.m1 === c.m0 && c.m0 >= now.length, old: [], offer: c.theirs });
+      const old = orig.slice(c.a0, c.a1);
+      // As in VS Code's diffs, space alone is not a change to look at.
+      if (old.every(blank) && now.slice(c.b0, c.b1).every(blank)) continue;
+      st.held.push({ id: `c${++seq}`, deco: mark(model, c.b0, c.b1), lines: c.b1 > c.b0, tail: c.b1 === c.b0 && c.b0 >= now.length, old });
     }
     tidy(st);
   }
@@ -195,14 +195,14 @@ function drop(st: State, ids: string[]) {
   return true;
 }
 
-/** Keeps a change (or every change): it stays as it is and is no longer marked. An offer kept is an offer turned down. */
+/** Keeps a change (or every change): it stays as it is and is no longer marked. */
 export function keep(model: Model, id?: string) {
   const st = states.get(model);
   if (st && drop(st, id ? [id] : st.held.map((h) => h.id))) changed();
 }
 
-/** Undoes a change (or every one): the lines that were there before come back. For an offer, takes it: the other
- *  side's lines replace yours. A file with nothing unsaved is saved again, so the file on disk follows. */
+/** Undoes a change (or every one): the lines that were there before come back. A file with nothing unsaved is saved
+ *  again, so the file on disk follows. */
 export function undo(model: Model, id?: string) {
   const st = states.get(model);
   if (!st) return;
@@ -211,7 +211,7 @@ export function undo(model: Model, id?: string) {
   if (!list.length) return;
   drop(st, list.map((s) => s.id));
   // From the bottom up, one at a time, so the lines above keep their numbers and two that touch cannot collide.
-  for (const s of list.sort((a, b) => b.start - a.start || b.end - a.end)) model.pushEditOperations([], [swap(model, s.start - 1, Math.max(s.start - 1, s.end), s.offer ?? s.old)], () => null);
+  for (const s of list.sort((a, b) => b.start - a.start || b.end - a.end)) model.pushEditOperations([], [swap(model, s.start - 1, Math.max(s.start - 1, s.end), s.old)], () => null);
   window.clearTimeout(st.timer);
   tidy(st);
   changed();
@@ -220,12 +220,12 @@ export function undo(model: Model, id?: string) {
 
 
 // A window reloading in place keeps what is waiting.
-interface Kept { [uri: string]: { start: number; end: number; old: string[]; offer?: string[]; lines: boolean; tail?: boolean }[] }
+interface Kept { [uri: string]: { start: number; end: number; old: string[]; lines: boolean; tail?: boolean; /** Left by a window from before offers were dropped. */ offer?: string[] }[] }
 carry('review', (): Kept => {
   const out: Kept = {};
   for (const st of states.values()) {
     if (st.model.isDisposed() || !st.held.length) continue;
-    out[st.model.uri.toString()] = st.held.flatMap((h) => { const s = spanOf(st.model, h); return s ? [{ start: s.start, end: s.end, old: h.old, offer: h.offer, lines: h.lines, tail: h.tail }] : []; });
+    out[st.model.uri.toString()] = st.held.flatMap((h) => { const s = spanOf(st.model, h); return s ? [{ start: s.start, end: s.end, old: h.old, lines: h.lines, tail: h.tail }] : []; });
   }
   return out;
 });
@@ -239,8 +239,8 @@ export function restore(model: Model) {
   const st = stateOf(model);
   const n = model.getLineCount();
   for (const k of list) {
-    if (k.start < 1 || k.end > n || k.start > n + 1) continue;
-    st.held.push({ id: `c${++seq}`, deco: mark(model, k.start - 1, Math.max(k.start - 1, k.end)), lines: k.lines, tail: k.tail, old: k.old, offer: k.offer });
+    if (k.offer || k.start < 1 || k.end > n || k.start > n + 1) continue;
+    st.held.push({ id: `c${++seq}`, deco: mark(model, k.start - 1, Math.max(k.start - 1, k.end)), lines: k.lines, tail: k.tail, old: k.old });
   }
   tidy(st);
   changed();

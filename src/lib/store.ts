@@ -110,6 +110,8 @@ export interface Settings {
   previewTabs: boolean;
   /** Changes made to an open file from outside the editor are marked in it, to be kept or undone, instead of only appearing. */
   reviewChanges: boolean;
+  /** Notes print (⌘P) in the app's theme instead of black on white. */
+  printInTheme: boolean;
   /** How far a scroll gesture moves, as a multiple of the system's own distance. Applies to terminals, the editor, notes and the navigator. */
   scrollSpeed: number;
   /** Which side of the terminals the code and notes editor sits on. */
@@ -117,7 +119,7 @@ export interface Settings {
 }
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'meridian', themeBefore: '', accentColor: '#7A8FA8', keybindings: {}, zoom: 1, fontSize: 12.5, notesSize: 1, headingSize: null, sidebarSize: 12.67, fontWeight: 600, outputWeight: 500, fontFamily: '', notesFont: '', headingFont: '',
-  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, starfield: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
+  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, starfield: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
   prompt: 'shell', opacityFocused: 0.95, opacityUnfocused: 0.89,
   chromeOpacityFocused: 1, chromeOpacityUnfocused: 0.94, scrollSpeed: 2.5, editorSide: 'right',
 };

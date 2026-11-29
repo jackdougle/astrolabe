@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { basename, dirname } from '../lib/api';
-import { closeFileTab, createEntry, noteLink, pickAndAttach, renameEntry } from '../lib/commands';
+import { closeFileTab, createEntry, isImage, noteLink, pickAndAttach, renameEntry } from '../lib/commands';
 import { count, Counts, plain } from '../lib/counts';
 import { graphRoot, isGraph } from '../lib/graph';
 import { useGlass } from '../lib/glass';
@@ -11,7 +11,9 @@ import { bus, paneHandles } from '../lib/panes';
 import { pasteLink } from '../lib/rawMarkdown';
 import { keep as keepChanges, reviewVersion, spans as changeSpans, subscribe as onChanges, undo as undoChanges } from '../lib/review';
 import { attachReview, revealNext } from '../lib/reviewMonaco';
+import { nextLabel } from '../lib/richFootnotes';
 import { drawWires, rgb } from '../lib/titleWires';
+import { localImageAddress } from '../lib/richImages';
 import { mountRich, RichHandle } from '../lib/richMarkdown';
 import { EditorPane as EditorPaneState, focusedId, isMarkdown, projectRoot, scrollSpeed, useStore } from '../lib/store';
 import { FindBar } from './FindBar';
@@ -217,10 +219,11 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
   };
   // The graph of notes, and an editor with no file in it, are not text: the keyboard goes to their own box.
   const graph = isGraph(pane.active) ? pane.active : null;
+  const image = file && isImage(file.path) ? file.path : null;
   const other = useRef(false);
-  other.current = !!graph || !pane.active;
+  other.current = !!graph || !!image || !pane.active;
   const focusNow = () => {
-    if (other.current) { hostRef.current?.parentElement?.querySelector<HTMLElement>('.graph-find, .editor-empty input')?.focus(); return; }
+    if (other.current) { hostRef.current?.parentElement?.querySelector<HTMLElement>('.graph-find, .editor-empty input, .image-preview')?.focus(); return; }
     if (renderedRef.current && document.activeElement?.classList.contains('rich-title') && richRef.current?.parentElement?.contains(document.activeElement)) return; // the title is being edited
     if (renderedRef.current && richHandle.current) richHandle.current.focus(); else editorRef.current?.focus();
   };
@@ -285,14 +288,40 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       const range = hit ? { startLineNumber: hit.lineNumber, startColumn: hit.column, endLineNumber: hit.lineNumber, endColumn: hit.column } : editor.getSelection()!;
       editor.executeEdits('attach', [{ range, text, forceMoveMarkers: true }]);
     });
-    return () => { offReview(); offAttach(); offFind(); uncarry(); host.removeEventListener('paste', onPaste, true); paneHandles.delete(pane.id); editor.dispose(); editorRef.current = null; };
+    // ⌥⌘F: a footnote (commands.ts). In the raw view, "[^n]" after the caret and "[^n]: " at the end of the file, where the caret goes.
+    const offFootnote = bus.on('editor.footnote', (id) => {
+      if (id !== pane.id) return;
+      if (renderedRef.current && richHandle.current) { richHandle.current.footnote(); return; }
+      const model = editor.getModel();
+      const sel = editor.getSelection();
+      if (!model || !sel) return;
+      const label = nextLabel(model.getValue());
+      const at = sel.getEndPosition();
+      const last = model.getLineCount();
+      const text = model.getValue().replace(/\s+$/, '');
+      const tail = model.getLineMaxColumn(last);
+      // The file's trailing space goes, and the footnote follows a blank line.
+      const endLine = model.getPositionAt(text.length);
+      editor.pushUndoStop();
+      editor.executeEdits('footnote', [
+        { range: { startLineNumber: at.lineNumber, startColumn: at.column, endLineNumber: at.lineNumber, endColumn: at.column }, text: `[^${label}]` },
+        { range: { startLineNumber: endLine.lineNumber, startColumn: endLine.column, endLineNumber: last, endColumn: tail }, text: `${text ? '\n\n' : ''}[^${label}]: \n` },
+      ]);
+      const lines = model.getLineCount();
+      const pos = { lineNumber: lines - 1, column: model.getLineMaxColumn(lines - 1) };
+      editor.setPosition(pos);
+      editor.revealPositionInCenterIfOutsideViewport(pos);
+      editor.pushUndoStop();
+      editor.focus();
+    });
+    return () => { offFootnote(); offReview(); offAttach(); offFind(); uncarry(); host.removeEventListener('paste', onPaste, true); paneHandles.delete(pane.id); editor.dispose(); editorRef.current = null; };
   }, [pane.id]);
 
   // Show the active file, keeping each file's scroll position and cursor.
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !pane.active) return;
-    if (isGraph(pane.active)) {
+    if (isGraph(pane.active) || isImage(pane.active)) {
       if (shownPath.current) viewStates.current.set(shownPath.current, editor.saveViewState());
       editor.setModel(null); shownPath.current = null; setError(null);
       if (isFocusedPane()) requestAnimationFrame(focusNow);
@@ -378,28 +407,40 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       <div className="editor-body" tabIndex={-1}
         onWheel={(e) => { const ed = editorRef.current; if (e.target === e.currentTarget && ed && !rendered) ed.setScrollTop(ed.getScrollTop() + e.deltaY * scrollSpeed(settings)); }}
         onMouseDown={(e) => { if (e.target === e.currentTarget && !rendered && !error) { e.preventDefault(); editorRef.current?.focus(); } }}>
-        <div className={`editor-host${file && isMarkdown(file.path) ? ' is-note' : ''}`} ref={hostRef} style={{ display: rendered || error || graph || !file ? 'none' : undefined }} />
+        <div className={`editor-host${file && isMarkdown(file.path) ? ' is-note' : ''}`} ref={hostRef} style={{ display: rendered || error || graph || image || !file ? 'none' : undefined }} />
         <div className="markdown" style={{ display: rendered && !error ? undefined : 'none' }}
           onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); richHandle.current?.focus(); } }}>
           {file && rendered && settings.noteTitle && <NoteTitle path={file.path} toNote={() => richHandle.current?.focus()} note={richRef} alone={!richNote} />}
           {richNote && <div className="rich-note">{richNote}</div>}
           <div ref={richRef} />
         </div>
+        {image && <ImagePreview key={image} path={image} />}
         {graph && <GraphView root={graphRoot(graph)} />}
         {!file && <EmptyEditor />}
         {error && <div className="editor-error"><p>{error}</p><button onClick={() => closeFileTab(pane.id, pane.active!)}>Close this tab</button></div>}
       </div>
-      {finding && file && !graph && !error && <FindBar placeholder={isMarkdown(file.path) ? 'Find in note' : 'Find in file'} memory={findWords}
+      {finding && file && !graph && !image && !error && <FindBar placeholder={isMarkdown(file.path) ? 'Find in note' : 'Find in file'} memory={findWords}
         target={rendered ? `note:${richUp}` : 'text'} make={rendered ? (richHandle.current ? (report) => richHandle.current!.finder(report) : null) : (report) => monacoFinder(editorRef.current!, report)}
         onClose={() => { setFinding(false); focusNow(); }} />}
-      {file && !graph && !error && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
-      {file && !graph && !error && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
+      {file && !graph && !image && !error && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
+      {file && !graph && !image && !error && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
     </div>
   );
 }
 
+function ImagePreview({ path }: { path: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="image-preview" tabIndex={-1}>
+      {failed ? <p role="status">Could not display {basename(path)}.</p>
+        : <img src={localImageAddress(path)} alt={basename(path)} draggable={false} onError={() => setFailed(true)} />}
+    </div>
+  );
+}
+
+
 /** Shown at the foot of a file while changes made to it from outside are waiting to be looked at (review.ts): how
- *  many, chevrons to go from one to the next, and Keep all / Undo all. Each change has its own Keep and Undo beside it. */
+ *  many, chevrons to go from one to the next, and Accept all / Reject all. Each change has its own Accept and Reject beside it. */
 function ChangesBar({ pane, editor, rich, rendered, loaded }: { pane: string; editor: React.RefObject<monaco.editor.IStandaloneCodeEditor | null>; rich: React.RefObject<HTMLDivElement | null>; rendered: boolean; loaded: number }) {
   useSyncExternalStore(onChanges, reviewVersion);
   const at = useRef(-1);
@@ -422,16 +463,13 @@ function ChangesBar({ pane, editor, rich, rendered, loaded }: { pane: string; ed
     boxes[at.current].scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
   if (!model || !list.length) return null;
-  const offers = list.filter((s) => s.offer).length;
-  const made = list.length - offers;
-  const label = [made ? many(made, 'change') : '', offers ? `${num(offers)} on your unsaved lines` : ''].filter(Boolean).join(', ');
   return (
     <div className="changes-bar" role="toolbar" aria-label="Changes made outside the editor">
-      <span className="changes-n">{label}</span>
+      <span className="changes-n">{many(list.length, 'change')}</span>
       <button className="changes-step" aria-label="Previous change" title="Previous change" onClick={() => go(true)}><Icon name="left" size={12} /></button>
       <button className="changes-step" aria-label="Next change" title="Next change" onClick={() => go(false)}><Icon name="right" size={12} /></button>
-      <button className="rv-keep" title="Keep all (⌘K)" onClick={() => keepChanges(model)}>Keep all</button>
-      <button className="rv-undo" title="Undo all (⌥⌘N)" onClick={() => undoChanges(model)}>Undo all</button>
+      <button className="rv-keep" title="Accept all (⌘K)" onClick={() => keepChanges(model)}>Accept all</button>
+      <button className="rv-undo" title="Reject all (⌥⌘N)" onClick={() => undoChanges(model)}>Reject all</button>
     </div>
   );
 }

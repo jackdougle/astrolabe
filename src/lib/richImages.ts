@@ -6,12 +6,16 @@ import { Plugin } from '@milkdown/kit/prose/state';
 import { $prose, $view } from '@milkdown/kit/utils';
 import { dirname, joinPath } from './api';
 
+export function localImageAddress(path: string) {
+  return 'astrolabe://app/__file' + path.split('/').map(encodeURIComponent).join('/');
+}
+
 /** The address to load the picture written as `src` in a note that lives in the folder `dir`. */
 export function imageAddress(src: string, dir: string) {
   if (!src || /^(https?|data|blob|astrolabe):/i.test(src)) return src;
   let path = src.replace(/^file:\/\//i, '');
   try { path = decodeURI(path); } catch { /* as written, then */ }
-  return `astrolabe://app/__file${encodeURI(joinPath(dir, path)).replace(/#/g, '%23').replace(/\?/g, '%3F')}`;
+  return localImageAddress(joinPath(dir, path));
 }
 
 export const imageView = $view(imageSchema.node, () => (node, view) => {

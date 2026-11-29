@@ -200,7 +200,7 @@ async function installUpdate(win: BrowserWindow | null, running: number): Promis
   }
   // Only the interface changed: every window reloads where it stands and its shells never notice.
   writeJson(STAMP_FILE, { ...stamp, ui: started });
-  const windows = BrowserWindow.getAllWindows();
+  const windows = BrowserWindow.getAllWindows().filter((w) => !printWindows.has(w));
   const up = await Promise.all(windows.map((w) => reloadWindow(w, 'Updated')));
   if (up.every(Boolean)) { clear(lastUi); return stay({ ok: true }); }
   // The new build never drew its first screen. Put the last one back rather than leave a blank window.
@@ -500,7 +500,7 @@ function windowUnder(from: BrowserWindow, spec: TearSpec): { win: BrowserWindow;
   const outlines = new Set(ghosts.values());
   const rank = (w: BrowserWindow) => { const i = stacked.indexOf(w); return i < 0 ? stacked.length : i; };
   const over = BrowserWindow.getAllWindows()
-    .filter((w) => w !== from && !w.isDestroyed() && !outlines.has(w) && w.isVisible() && !w.isMinimized() && !fadingOut.has(w))
+    .filter((w) => w !== from && !w.isDestroyed() && !outlines.has(w) && !printWindows.has(w) && w.isVisible() && !w.isMinimized() && !fadingOut.has(w))
     .filter((w) => { const b = w.getContentBounds(); return pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height; })
     .sort((a, b) => rank(a) - rank(b))[0];
   if (!over) return null;
@@ -1026,6 +1026,42 @@ function linkPreview(address: string) {
   return job;
 }
 
+// ---------- print previews ----------
+// ⌘P in a note (printNote.ts): the page, laid out for printing, made into a PDF that opens in a window of its own with
+// Chromium's PDF viewer, which shows every page and has its own print and save buttons. The window shows only that
+// file: no preload, nothing it can navigate to.
+const printWindows = new Set<BrowserWindow>();
+let previewWin: BrowserWindow | null = null;
+async function printPreview(sender: WebContents, name: string) {
+  const data = await sender.printToPDF({ preferCSSPageSize: true, printBackground: true, generateTaggedPDF: true, generateDocumentOutline: true });
+  const dir = path.join(CONFIG_DIR, 'print');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const safe = (name.replace(/[\/\\:*?"<>|\x00-\x1f]/g, ' ').trim() || 'Note').slice(0, 120);
+  const file = path.join(dir, `${safe}.pdf`);
+  fs.writeFileSync(file, data, { mode: 0o600 });
+  const from = BrowserWindow.fromWebContents(sender);
+  if (!previewWin || previewWin.isDestroyed()) {
+    const b = from?.getBounds();
+    const height = Math.min(1100, (b?.height ?? 900) + 40);
+    const win = new BrowserWindow({
+      width: Math.round(height * 0.8), height, ...(b ? { x: b.x + Math.max(0, Math.round((b.width - height * 0.8) / 2)), y: b.y } : {}),
+      backgroundColor: '#525659', show: false, title: `${safe}.pdf`,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true },
+    });
+    printWindows.add(win);
+    win.on('closed', () => { printWindows.delete(win); if (previewWin === win) previewWin = null; });
+    win.on('page-title-updated', (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e, url) => { if (url !== pathToFileURL(file).href) { e.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
+    win.once('ready-to-show', () => win.show());
+    previewWin = win;
+  }
+  previewWin.setTitle(`${safe}.pdf`);
+  await previewWin.loadURL(`${pathToFileURL(file).href}?t=${Date.now()}`);
+  if (previewWin.isVisible()) previewWin.focus();
+  return { ok: true, path: file };
+}
+
 function registerIpc() {
   const ipcMain = guarded; // every handler below goes through the check above
   ipcMain.on('editor:activeFile', (event, file: unknown) => {
@@ -1155,6 +1191,7 @@ function registerIpc() {
     const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
     return (['save', 'discard', 'cancel'] as const)[res.response] ?? 'cancel';
   });
+  ipcMain.handle('print:preview', (e, name: unknown) => printPreview(e.sender, typeof name === 'string' ? name : 'Note').catch((err) => ({ ok: false, error: String(err?.message ?? err) })));
   ipcMain.handle('link:preview', (_e, address: unknown) => (typeof address === 'string' && address.length < 4096 ? linkPreview(address) : {}));
   ipcMain.handle('app:checkUpdate', () => checkUpdate());
   ipcMain.handle('app:installUpdate', (e, running: number) => installUpdate(BrowserWindow.fromWebContents(e.sender), Number(running) || 0));

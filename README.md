@@ -62,7 +62,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌥⌘arrows, ⌃` | Move between panes, jump between the editors and the terminals |
 | ⌘N, ⇧⌘N | New note in this project, new window |
 | ⌘O | Open a file by name. Notes only, last edited first. A dot in the search brings in other files |
-| ⌘L, ⇧⌘F, ⌘P | File navigator, search in project, command palette (⇧⌘P too) |
+| ⌘L, ⇧⌘F, ⌘P | File navigator, search in project, command palette (⇧⌘P too). In a note, ⌘P prints it |
 | ⌘E, ⌘\ | Show or hide the editors, split the editor |
 | ⌃⌘F, ⌃⌘S, ⇧⌘↩ | Fill the window with one area, swap sides, maximize a pane |
 | ⌘G | The graph |
@@ -73,7 +73,8 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘K, ⇧⌘C | Clear the terminal, copy the last block's output |
 | ⇧⌘A or `/file` | Attach files. Dropping or pasting them on a terminal does the same |
 | ⌥↑ ⌥↓, ⇧⌘K, ⌃L, ⌘↩ | Move a line, delete it, select it, start a new one below |
-| ⌘K (or ⌥⌘Y), ⌥⌘N | Keep or undo every change an agent made to the open file |
+| ⌘K (or ⌥⌘Y), ⌥⌘N | Accept or reject every change an agent made to the open file |
+| ⌥⌘F | Add a footnote in a note |
 | ⌘-click | Open a file path or link from terminal output or a note |
 
 ## Notes
@@ -85,17 +86,20 @@ Markdown opens rendered, and ⇧⌘R switches to raw. Both views edit the same t
 - Numbered lists nest 1. → a. → i. → ■, counting every layer of notes. Tab and ⇧Tab move only the note you're on or the ones selected; what's nested under them stays put. Backspace on a line with nothing on it deletes the line.
 - Empty lines are blank lines in the file and lists are written tight, so the raw view holds exactly what the rendered one shows.
 - `> ` typed before or after a heading's `#`s, or at the start of a finished heading, makes it a toggle heading that holds its section. The arrow sits in front of the `#`s.
-- `--` becomes a dash and `->` an arrow as you type. `[words](address)` becomes a link, and so does a URL pasted over a selection. With words selected, ⌘K asks for an address and ⇧⌘V links them to the one on the clipboard. Link notation left as plain characters around an address that is already a link (`\[name]\(<address>)` in the file, which is what pasting formatted text can leave) shows as the name, linked.
+- `--` becomes a dash and `->` an arrow as you type (`-->`, `<-`, `=>` and the rest too). Arrows are drawn rather than taken from the font, so every kind has the same height and stroke. `[words](address)` becomes a link, and so does a URL pasted over a selection. With words selected, ⌘K asks for an address and ⇧⌘V links them to the one on the clipboard. Link notation left as plain characters around an address that is already a link (`\[name]\(<address>)` in the file, which is what pasting formatted text can leave) shows as the name, linked.
 - A heading shows its `#`s, greyed, while the caret is on its line, and has none otherwise. They're real text, so editing them changes the level live, and typing `## ` straight after them just sets the level. Sizes step evenly from h1 (2.2× the text) down to h6, which is one pixel larger than the text.
 - The file name shows as the note's title, and editing the title renames the file.
 - Drop or paste a picture and it goes into the note. It's copied into `attachments/` beside the note, or uploaded if you've set `imageUpload`.
+- Footnotes: `[^1]` is a small raised number and `[^1]: words` is the footnote, set a point smaller under a line. Hover a number to read it, click to jump to it, and ⌥⌘F adds the next one. Deleting a number deletes its footnote and the other way round; one undo brings both back.
+- Markdown pasted into the rendered view arrives rendered, even from a code editor.
+- ⌘P makes a PDF of the note laid out like a Google Doc (Letter, one-inch margins, your note fonts) and opens it in a preview window that can print or save it. It's black on white unless "Print notes in the app's theme" is on.
 - A word count sits in the bottom right corner. Click it for characters, paragraphs and reading time. Like the hidden-terminals chip, it goes see-through when you type right next to it.
 
 ### When an agent edits a file you have open
 
-The change goes straight into the text you're looking at, and you keep typing. Each change is marked until you've looked at it: added lines are green, the lines they replaced are red above them, and each has its own Keep and Undo. A bar at the bottom counts them, has left and right chevrons to step through them, and has Keep all (⌘K) and Undo all (⌥⌘N). It works rendered and raw, for notes and code.
+The change goes straight into the text you're looking at, and you keep typing. Each change is marked until you've looked at it: added lines are green, the lines they replaced are red above them, and each has its own Accept and Reject. A bar at the bottom counts them, has left and right chevrons to step through them, and has Accept all (⌘K) and Reject all (⌥⌘N). It works rendered and raw, for notes and code.
 
-Unsaved typing is never lost. The outside change is merged around it, and saving writes both. If the change lands on lines you've edited but not saved, your lines stay and the other version is shown under them with "Use this" and "Keep mine". Undo puts the old lines back and, if nothing else is unsaved, saves the file so the agent sees it too.
+Unsaved typing is never lost. The outside change is merged around it, and saving writes both. If the change lands on lines you've edited but not saved, it goes in like any other and your lines are the red ones above it, so Reject brings them back. Reject puts the old lines back and, if nothing else is unsaved, saves the file so the agent sees it too.
 
 Settings > Behaviour turns the marks off. Then changes just appear, still merged around your typing.
 

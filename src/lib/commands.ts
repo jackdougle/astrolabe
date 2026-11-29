@@ -3,6 +3,7 @@ import { api, appInfo, basename, dirname, joinPath } from './api';
 import { GRAPH, graphRoot, isGraph } from './graph';
 import { leaves } from './layout';
 import { discardFileEdits, fileEntry, moveFiles, releaseFile, saveFile } from './monaco';
+import { printNote } from './printNote';
 import { carried, carry } from './handoff';
 import { waiting } from './review';
 import { bus, focusPane } from './panes';
@@ -86,7 +87,7 @@ function relativePath(fromDir: string, to: string) {
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/') || '.';
 }
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|heic)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|heic|ico|tiff?)$/i;
 export const isImage = (path: string) => IMAGE.test(path);
 /** Markdown for a file dropped into a note: an image embed for pictures, a link for everything else. */
 export function markdownLink(noteDir: string, path: string) {
@@ -208,7 +209,7 @@ export async function dropEntries(paths: string[], paneId: string, at?: { x: num
     S().focusPane(paneId);
     const pictures = pane.active && isMarkdown(pane.active) ? paths.filter(isImage) : [];
     if (pictures.length) bus.emit('editor.attach', { pane: paneId, paths: pictures, at });
-    for (const path of paths) if (!pictures.includes(path) && !isImage(path) && !(await api.fs.stat(path)).dir) S().openFile(path, null, { keep: paths.length > 1 }); // several at once each keep a tab
+    for (const path of paths) if (!pictures.includes(path) && !(await api.fs.stat(path)).dir) S().openFile(path, null, { keep: paths.length > 1 }); // several at once each keep a tab
     return;
   }
   const texts: string[] = [];
@@ -430,6 +431,8 @@ export const commands: Command[] = [
   { id: 'sidebar.toggle', title: 'Show or hide the file navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
   { id: 'sidebar.files', title: 'Show files', keys: ['cmd+shift+e'], run: () => S().setSidebar({ visible: true, view: 'files' }) },
   { id: 'sidebar.search', title: 'Search in project', keys: ['cmd+shift+f'], run: () => { S().setSidebar({ visible: true, view: 'search' }); bus.emit('search.focus'); } },
+  // ⌘P with the keyboard in a note prints it (printNote.ts); anywhere else it is the command palette.
+  { id: 'editor.print', title: 'Print this note, or save it as a PDF', keys: ['cmd+p'], keyWhen: { 'cmd+p': () => S().focus === 'editor' }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void printNote(editor()!.active!); } },
   { id: 'palette.commands', title: 'Command palette', keys: ['cmd+p', 'cmd+shift+p'], run: () => S().openPalette('commands') },
   { id: 'palette.files', title: 'Open file by name (Enter: in the editor you are in; ⌘Enter: in a new editor beside it)', keys: ['cmd+o'], run: () => S().openPalette('files') },
   { id: 'palette.history', title: 'Search command history', keys: ['ctrl+r'], when: () => !!term() && !term()!.running, run: () => S().openPalette('history') },
@@ -456,12 +459,14 @@ export const commands: Command[] = [
   } },
   { id: 'file.attach', title: 'Attach files from Finder', keys: ['cmd+shift+a'], run: () => { pickAndAttach(); } },
   { id: 'editor.copyPath', title: 'Copy the full path of this file', keys: ['alt+cmd+c'], when: () => !!editor()?.active, run: () => { api.clipboard.write(editor()!.active!); S().showToast('Path copied'); } },
+  // Like a word processor's Insert footnote: the next number at the caret, its footnote at the end of the note, and the caret there to write it.
+  { id: 'editor.footnote', title: 'Insert a footnote', keys: ['alt+cmd+f'], when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => bus.emit('editor.footnote', editor()!.id) },
   { id: 'editor.uploadImages', title: 'Upload the pictures in this note', when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void uploadNoteImages(editor()!.active!); } },
-  { id: 'review.keepAll', title: 'Keep every change made to this file from outside', keys: ['cmd+k', 'alt+cmd+y'], keyWhen: { 'cmd+k': () => !richSelected() }, when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'keep' }) },
-  { id: 'review.undoAll', title: 'Undo every change made to this file from outside', keys: ['alt+cmd+n'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'undo' }) },
+  { id: 'review.keepAll', title: 'Accept every change made to this file from outside', keys: ['cmd+k', 'alt+cmd+y'], keyWhen: { 'cmd+k': () => !richSelected() }, when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'keep' }) },
+  { id: 'review.undoAll', title: 'Reject every change made to this file from outside', keys: ['alt+cmd+n'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'undo' }) },
   { id: 'review.next', title: 'Go to the next change made from outside', keys: ['alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'next' }) },
   { id: 'review.prev', title: 'Go to the previous change made from outside', keys: ['shift+alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'prev' }) },
-  { id: 'review.toggle', title: 'Mark changes made to open files from outside, to keep or undo (on or off)', run: () => { S().updateSettings({ reviewChanges: !S().settings.reviewChanges }); S().showToast(S().settings.reviewChanges ? 'Outside changes are marked for you to keep or undo' : 'Outside changes just appear'); } },
+  { id: 'review.toggle', title: 'Mark changes made to open files from outside, to accept or reject (on or off)', run: () => { S().updateSettings({ reviewChanges: !S().settings.reviewChanges }); S().showToast(S().settings.reviewChanges ? 'Outside changes are marked for you to keep or undo' : 'Outside changes just appear'); } },
   { id: 'editor.save', title: 'Save file', keys: ['cmd+s'], when: () => !!editor()?.active, run: async () => { const e = editor()!; if (await saveFile(e.active!)) S().showToast('Saved'); } },
   { id: 'editor.toggleCaret', title: 'Turn smooth caret on or off', run: () => { S().updateSettings({ smoothCaret: !S().settings.smoothCaret }); S().showToast(S().settings.smoothCaret ? 'Smooth caret on' : 'Smooth caret off'); } },
   { id: 'editor.toggleRendered', title: 'Switch Markdown between rendered and raw', keys: ['cmd+shift+r', 'cmd+shift+v'], keyWhen: { 'shift+cmd+v': () => !richSelected() }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { const e = editor()!; S().toggleRendered(e.id, e.active!); refocus(); } },

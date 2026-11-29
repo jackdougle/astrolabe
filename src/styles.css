@@ -31,6 +31,11 @@ body {
   overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; cursor: default;
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+/* Everything you can press changes colour on hover over 200 ms. No weight of its own (:where), so a rule that sets a
+   transition of its own replaces this one. */
+:where(button, [role="button"], a, .toptab, .treerow, .palette-row, .hidden-row, .hit-head, .hit-line, .crumbs, .counts-chip, .hidden-chip, .table-grip) {
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
 input { font: inherit; color: inherit; }
 kbd { font: 11px var(--mono); color: var(--faint); letter-spacing: 0.04em; }
@@ -71,7 +76,7 @@ html[data-theme="light"] .starfield { opacity: 0.4; filter: invert(1); }
 /* ⇧⌘B puts the top bar away (and the window's own buttons with it: App.tsx). */
 /* It slides up out of the window the way ⌘L's navigator slides out to the left: the bar rises past the top edge (the
    panes grow into the room it leaves) while its contents fade and lift a little. Coming back runs the same in reverse. */
-.topbar > * { transition: opacity 0.2s ease, translate 0.24s var(--ease-out); }
+.topbar > * { transition: opacity 0.2s ease, translate 0.24s var(--ease-out), color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease; }
 .app.no-topbar .topbar { margin-top: calc(-1px - var(--bar)); border-bottom-color: transparent; pointer-events: none; -webkit-app-region: no-drag; visibility: hidden; }
 .app.no-topbar .topbar > * { opacity: 0; translate: 0 -10px; }
 .top-dir { color: var(--dim); }
@@ -108,7 +113,7 @@ body.is-resizing .zone { transition: none; }
 /* On screen without the keyboard: marked more quietly. */
 .toptab.is-shown { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--text); }
 /* A terminal's segment of its tab's block. */
-.tab-group > .toptab { flex: 1 1 0; transition: flex-grow var(--enter) var(--ease-out), padding var(--enter) var(--ease-out); }
+.tab-group > .toptab { flex: 1 1 0; transition: flex-grow var(--enter) var(--ease-out), padding var(--enter) var(--ease-out), color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease; }
 /* A block cut into many segments spends less of each on padding. */
 .tab-group.is-dense > .toptab { padding: 0 3px 0 6px; gap: 5px; }
 .tab-group > .toptab + .toptab::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 1px; background: var(--tab-outline); }
@@ -324,7 +329,13 @@ body.is-dragging-files, body.is-dragging-files * { cursor: grabbing !important; 
 .topbar { transition: background-color 0.32s ease, margin-top 0.24s var(--ease-out), border-color 0.24s, visibility 0s; }
 .app.no-topbar .topbar { transition: background-color 0.32s ease, margin-top 0.24s var(--ease-out), border-color 0.24s, visibility 0s linear 0.24s; }
 /* The editor and the navigator are solid: nothing shows through them, neither the desktop nor the stars, focused or not. */
-.editor-pane, .sidebar-slot { background: var(--bg-deep); }
+:root { --editor-bg: var(--bg-deep); }
+.editor-pane, .sidebar-slot { background: var(--editor-bg); }
+/* On a light theme the editors and the terminals are one shade, a step apart: the terminals' ground is the theme's
+   own, and the editors' (and the navigator's) a hair darker. The window is solid there, since the desktop showing
+   through would turn the terminals a shade of its own. */
+html[data-theme="light"] .app { --alpha: 1; --chrome-alpha: 1; }
+html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--text)); }
 .topbar { background: color-mix(in srgb, var(--bg-deep) calc(var(--chrome-layer) * 100%), transparent); }
 .term-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .term-host { position: absolute; inset: 0; overflow: hidden; }
@@ -421,6 +432,8 @@ body.is-dragging-files, body.is-dragging-files * { cursor: grabbing !important; 
 /* A note sits in a column in the middle of its editor, however wide the editor is: alone in the tab, beside a terminal, or one of several editors of any widths. The raw column is wider by its line numbers, so the text starts where the rendered text does. */
 .editor-pane .editor-host.is-note { left: max(0px, calc(50% - 25rem)); right: auto; width: min(100%, 50rem); }
 .editor-pane :is(.rich-head, .rich-note, .milkdown) { margin-left: auto; margin-right: auto; }
+.image-preview { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 12px; outline: 0; color: var(--dim); }
+.image-preview img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 .editor-error { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--dim); padding: 24px; text-align: center; }
 .editor-error p { margin: 0; max-width: 34em; }
 /* The counter in the bottom right corner of a note or a text file, and what a click on it opens (WordCount in EditorPane.tsx). It keeps clear of the scrollbar. */
@@ -609,6 +622,23 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .rich .toggle-summary[data-level] { font-family: var(--notes-heading, "Literata Variable", Georgia, serif); font-size: var(--head-size); line-height: 1.25; margin-bottom: 0.5em; font-weight: 600; letter-spacing: -0.005em; }
 .rich .toggle-summary[data-level="3"] { font-weight: 500; }
 .rich .toggle-summary:is([data-level="4"], [data-level="5"], [data-level="6"]) { font-weight: 400; }
+/* Arrows (richArrows.ts): the character stays, unseen, and its drawn shape shows in the text's own colour. */
+.rich-arrow { display: inline-block; height: 1em; vertical-align: -0.2em; margin: 0 0.03em; overflow: hidden; color: inherit; background-color: currentColor;
+  -webkit-text-fill-color: transparent; text-indent: 0; text-align: center; line-height: 1em; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+.rich-arrow::selection { -webkit-text-fill-color: transparent; }
+/* Footnotes (richFootnotes.ts): a raised number in the text; the footnotes in the text's own face a point smaller,
+   under a line; and the box a number shows under the pointer, set the same. */
+.rich sup { font-size: 0.7em; line-height: 0; vertical-align: super; }
+.rich sup.fn-ref { padding: 0 1px; color: var(--link-color, var(--info)); cursor: pointer; }
+.rich sup.fn-ref.ProseMirror-selectednode { outline-offset: 0; border-radius: 2px; }
+.rich .fn-def { display: flex; gap: 0.5em; margin: 0 0 0.45em; border-radius: 3px; font-size: calc(14px * var(--notes-size, 1) - 1pt); }
+.rich .fn-def.fn-first { position: relative; margin-top: 2.4em; }
+.rich .fn-def.fn-first::before { content: ""; position: absolute; left: 0; right: 0; top: -1.1em; height: 1px; background: var(--line); }
+.rich .fn-num { flex: none; min-width: 1.5em; color: var(--dim); user-select: none; }
+.rich .fn-body { flex: 1; min-width: 0; }
+.rich .fn-body > :last-child { margin-bottom: 0; }
+.fn-pop { position: fixed; z-index: 45; width: max-content; max-width: min(26rem, calc(100vw - 16px)); max-height: 40vh; overflow: auto; padding: 8px 12px; border-radius: 7px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.3); color: var(--text); font: 500 calc(14px * var(--notes-size, 1) - 1pt)/1.55 var(--notes, -apple-system, BlinkMacSystemFont, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: auto; animation: pop-in 0.15s ease; }
+.fn-pop .rich > :last-child { margin-bottom: 0; }
 .rich hr { border: 0; height: 1px; background: var(--line); margin: 1.8em 0; }
 .rich table { border-collapse: collapse; font-size: 0.93em; max-width: 100%; }
 .rich th, .rich td { padding: 5px 11px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -654,7 +684,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .palette-theme-header h2 { margin: 0; color: var(--text); font: inherit; font-weight: 600; }
 .palette-theme-header kbd { color: var(--faint); }
 .palette-theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: start; }
-.palette-row.is-theme-row { aspect-ratio: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; align-items: stretch; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--tile-line); white-space: normal; cursor: pointer; transition: border-color 0.12s; }
+.palette-row.is-theme-row { aspect-ratio: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; align-items: stretch; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--tile-line); white-space: normal; cursor: pointer; transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease; }
 .palette-row.is-theme-row:not(.is-in-use):hover { border-color: color-mix(in srgb, var(--tile-line), currentColor 20%); }
 .palette-row.is-theme-row.is-in-use { border-color: color-mix(in srgb, var(--tile-line), currentColor 80%); }
 .theme-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 4px 5px; border-top: 1px solid var(--tile-line); font-size: 10px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
@@ -720,7 +750,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .update-go { padding: 3px 10px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font-weight: 600; }
 .update-go:hover { background: color-mix(in srgb, var(--accent) 38%, transparent); }
 .update-go:disabled { opacity: 0.5; }
-.update-x { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--faint); }
+.update-x { width: 20px; height: 20px; margin-left: -3px; display: grid; place-items: center; border-radius: 4px; color: var(--faint); }
 .update-x:hover { background: var(--surface); color: var(--text); }
 @keyframes update-in { from { opacity: 0; transform: translate(-50%, -5px); } }
 @media (prefers-reduced-motion: reduce) { .update-notice { animation: none; } }
@@ -735,41 +765,47 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .monaco-editor .suggest-widget { border-radius: 7px !important; overflow: hidden; }
 
 /* ---------- changes made from outside, waiting to be looked at (review.ts) ---------- */
-/* Added lines are tinted green, the lines they replaced are shown in red above them. Lines of yours that the other
-   side changed too are tinted amber, with its version in green below. */
-:root { --rv-add: var(--ok); --rv-old: var(--err); --rv-mine: #d9a13a; }
+/* Added lines are tinted green, the lines they replaced are shown in red above them. */
+:root { --rv-add: var(--ok); --rv-old: var(--err); }
 .monaco-editor .rv-add { background: color-mix(in srgb, var(--rv-add) 15%, transparent); }
-.monaco-editor .rv-add-bar { margin-left: 3px; width: 3px !important; background: var(--rv-add); }
-.monaco-editor .rv-mine { background: color-mix(in srgb, var(--rv-mine) 13%, transparent); }
-.monaco-editor .rv-mine-bar { margin-left: 3px; width: 3px !important; background: var(--rv-mine); }
+.monaco-editor .rv-add-bar { margin-left: -1px; width: 3px !important; background: var(--rv-add); }
+.monaco-editor .rv-old-bar { position: absolute; width: 3px; margin-left: -1px; background: var(--rv-old); }
 .rv-zone { box-sizing: border-box; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
 .rv-zone.rv-old { background: color-mix(in srgb, var(--rv-old) 14%, transparent); color: color-mix(in srgb, var(--text) 62%, var(--rv-old)); }
-.rv-zone.rv-new { background: color-mix(in srgb, var(--rv-add) 15%, transparent); }
-.rv-actions { display: flex; gap: 1px; font: 500 11px var(--mono); white-space: nowrap; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 3px 10px rgb(0 0 0 / 0.25); background: var(--surface); }
-.rv-actions button, .changes-bar button { padding: 1px 8px; line-height: 17px; font: inherit; color: var(--dim); background: var(--surface); cursor: pointer; }
+.rv-actions { display: flex; gap: 1px; font: 500 12px var(--mono); white-space: nowrap; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 3px 10px rgb(0 0 0 / 0.25); background: var(--surface); }
+.rv-actions button, .changes-bar button { padding: 4px 10px; line-height: 17px; font: inherit; color: var(--dim); background: var(--surface); cursor: pointer; transition: color 0.2s ease, background-color 0.2s ease; }
 .rv-actions button:hover, .changes-bar button:hover { color: var(--text); background: var(--surface-hi); }
 .rv-keep:hover { color: var(--rv-add) !important; }
 .rv-undo:hover { color: var(--rv-old) !important; }
-.rv-pill { position: absolute; right: 22px; z-index: 5; opacity: 0.86; }
+.rv-pill { position: absolute; right: 14px; z-index: 5; opacity: 0.86; transition: opacity 0.2s ease; }
 .rv-pill:hover { opacity: 1; }
 /* In a rendered note: the block or list item that changed, and above it a box with what was there before. */
-.rich .rv-add { background: color-mix(in srgb, var(--rv-add) 13%, transparent); box-shadow: -7px 0 0 color-mix(in srgb, var(--rv-add) 13%, transparent), -10px 0 0 var(--rv-add); border-radius: 2px; }
-.rich .rv-mine { background: color-mix(in srgb, var(--rv-mine) 12%, transparent); box-shadow: -7px 0 0 color-mix(in srgb, var(--rv-mine) 12%, transparent), -10px 0 0 var(--rv-mine); border-radius: 2px; }
-/* A list item keeps its bullet clear: tinted, with no bar over the bullet. */
-.rich li.rv-add, .rich li.rv-mine { box-shadow: none; }
-.rich .rv-box { position: relative; display: block; margin: 0.3em 0; list-style: none; user-select: none; cursor: default; }
-.rich .rv-box.is-bare { height: 0; margin: 0; }
-.rich .rv-box .rv-actions { position: absolute; right: 0; top: 2px; z-index: 2; opacity: 0.86; }
-.rich .rv-box.is-bare .rv-actions { top: 4px; }
+.rich .rv-add { --rv-tint: color-mix(in srgb, var(--rv-add) 13%, transparent); --rv-bar: var(--rv-add); }
+/* A change is tinted, with a little room between its text and the bar at its left. The tint reaching out to the bar
+   is drawn solid (the tint over the note's ground), since it lies over the bar's own shadow and must hide all but the
+   bar's 3px. */
+.rich :is(.rv-add, .rv-old) { --rv-out: 11px; background: var(--rv-tint); border-radius: 2px;
+  box-shadow: calc(0px - var(--rv-out)) 0 0 color-mix(in srgb, var(--rv-bar) 13%, var(--editor-bg)), calc(0px - var(--rv-out) - 3px) 0 0 var(--rv-bar); }
+/* A list item's tint and bar reach out past its bullet. */
+.rich li.rv-add { --rv-out: calc(1.5em + 11px); }
+/* Above each change, at its right, its buttons; under them what was there before, as wide as the note and set as its text is. */
+.rich .rv-box { display: flex; flex-direction: column; margin: 0.3em 0 0.35em; list-style: none; user-select: none; cursor: default; }
+.rich .rv-box .rv-actions { align-self: flex-end; margin: 1px 1px 5px 0; opacity: 0.86; transition: opacity 0.2s ease; }
 .rich .rv-box .rv-actions:hover { opacity: 1; }
-.rich .rv-old, .rich .rv-new { padding: 2px 132px 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 2px; font-size: 0.93em; }
-.rich .rv-old { background: color-mix(in srgb, var(--rv-old) 13%, transparent); box-shadow: -7px 0 0 color-mix(in srgb, var(--rv-old) 13%, transparent), -10px 0 0 var(--rv-old); color: color-mix(in srgb, var(--text) 60%, var(--rv-old)); }
-.rich .rv-new { background: color-mix(in srgb, var(--rv-add) 13%, transparent); box-shadow: -7px 0 0 color-mix(in srgb, var(--rv-add) 13%, transparent), -10px 0 0 var(--rv-add); }
+.rich .rv-old, .rich .rv-old { --rv-tint: color-mix(in srgb, var(--rv-old) 13%, transparent); --rv-bar: var(--rv-old); color: color-mix(in srgb, var(--text) 60%, var(--rv-old)); }
+/* Old list items stand where the list's own do: the box takes the list's full width and its list indents as that one does. */
+.rich :is(ul, ol) > .rv-box { margin-left: -1.5em; }
+.rich .rv-box ul { list-style-type: disc; }
+.rich .rv-box .rv-old > :is(ul, ol) { margin-top: 0; }
+.rich .rv-old > :first-child { margin-top: 0; }
+.rich .rv-old > :last-child { margin-bottom: 0; }
+.rich .rv-old dl { display: flex; gap: 0.5em; margin: 0; }
+.rich .rv-old dd { margin: 0; flex: 1; }
 /* At the foot of the file: how many are waiting, and all of them at once. */
-.changes-bar { position: absolute; left: 50%; bottom: 8px; z-index: 7; transform: translateX(-50%); display: flex; align-items: center; gap: 1px; font: 500 11px var(--mono); white-space: nowrap; border-radius: 6px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgb(0 0 0 / 0.3); animation: counts-in 0.2s var(--ease-out); }
-.changes-n { padding: 3px 10px 3px 11px; color: var(--text); box-shadow: inset 3px 0 0 var(--rv-add); }
-.changes-bar button { padding: 3px 9px; }
-.changes-bar .changes-step { display: grid; place-items: center; padding: 3px 6px; }
+.changes-bar { position: absolute; left: 50%; bottom: 8px; z-index: 7; transform: translateX(-50%); display: flex; align-items: center; gap: 1px; font: 500 12px var(--mono); white-space: nowrap; border-radius: 6px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgb(0 0 0 / 0.3); animation: counts-in 0.2s var(--ease-out); }
+.changes-n { padding: 7px 12px 7px 13px; color: var(--text); box-shadow: inset 3px 0 0 var(--rv-add); }
+.changes-bar button { padding: 7px 11px; }
+.changes-bar .changes-step { display: grid; place-items: center; align-self: stretch; padding: 7px 8px; }
 /* Its tab's mark turns green until the changes have been looked at. */
 .tab-file.has-changes:not(.is-dirty) { color: var(--rv-add); }
 
@@ -816,6 +852,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .tab-group.is-leaving, .toptab.filetab.is-leaving { pointer-events: none; animation: tab-out var(--exit) ease-in forwards; }
 @keyframes tab-out { 60% { opacity: 0; } to { width: 0; min-width: 0; margin-right: calc(0px - var(--row-gap, 7px)); padding-left: 0; padding-right: 0; opacity: 0; } }
 
+@media (prefers-reduced-motion: reduce) { :where(button, [role="button"], a, .toptab, .treerow, .palette-row, .hidden-row, .hit-head, .hit-line, .crumbs, .counts-chip, .hidden-chip, .table-grip) { transition: none; } }
 @media (prefers-reduced-motion: reduce) {
   .pane, .sidebar-slot, .sidebar, .topbar, .app.no-topbar .topbar, .topbar > * { transition: none; }
   .pane.is-entering, .tab-area.is-entering, .toptab.is-entering, .tab-group { animation: none; }
@@ -833,4 +870,54 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
   .rich :is(h1, h2, h3, h4, h5, h6)::before { transition: none; }
   .rich .is-growing { animation: none; }
   .rich-ghost { display: none; }
+}
+
+/* ---------- a note printed (printNote.ts) ---------- */
+/* Set out of sight while it is made, then the only thing on the page: as a Google Doc prints, on US Letter with
+   one-inch margins, 11pt text and Docs' heading sizes, in the fonts the note is rendered in. */
+.print-sheet { position: fixed; left: -20000px; top: 0; width: 6.5in; visibility: hidden; pointer-events: none;
+  --text: #1f1f1f; --dim: #5f6368; --faint: #9aa0a6; --line: #dadce0; --surface: #f1f3f4; --surface-hi: #e8eaed; --bg-deep: #f8f9fa; --editor-bg: #fff;
+  --accent: #1a73e8; --info: #1155cc; --link-color: #1155cc; --bold-color: inherit; --italic-color: inherit; --underline-color: ; --selection: transparent;
+  color: var(--text); background: #fff; font: 400 11pt/1.45 var(--notes, -apple-system, BlinkMacSystemFont, sans-serif);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.print-sheet .print-title { margin: 0 0 14pt; font: 500 26pt/1.15 var(--notes-heading, "Literata Variable", Georgia, serif); letter-spacing: -0.01em; color: #000; }
+.print-sheet .rich { white-space: pre-wrap; overflow-wrap: anywhere; outline: 0; }
+.print-sheet .rich > :first-child { margin-top: 0; }
+.print-sheet .rich :is(h1, h2, h3, h4, h5, h6) { color: #000; break-after: avoid; break-inside: avoid; }
+.print-sheet .rich h1 { font-size: 20pt; margin: 20pt 0 6pt; }
+.print-sheet .rich h2 { font-size: 16pt; margin: 18pt 0 6pt; }
+.print-sheet .rich h3 { font-size: 14pt; margin: 16pt 0 4pt; color: #434343; }
+.print-sheet .rich h4 { font-size: 12pt; margin: 14pt 0 4pt; color: #666; }
+.print-sheet .rich h5 { font-size: 11pt; margin: 12pt 0 4pt; color: #666; }
+.print-sheet .rich h6 { font-size: 11pt; margin: 12pt 0 4pt; color: #666; font-style: italic; }
+.print-sheet .rich .toggle:has(> .toggle-summary[data-level="1"]) { --head-size: 20pt; }
+.print-sheet .rich .toggle:has(> .toggle-summary[data-level="2"]) { --head-size: 16pt; }
+.print-sheet .rich .toggle:has(> .toggle-summary[data-level="3"]) { --head-size: 14pt; }
+.print-sheet .rich .toggle:has(> .toggle-summary[data-level="4"]) { --head-size: 12pt; }
+.print-sheet .rich .toggle:has(> .toggle-summary:is([data-level="5"], [data-level="6"])) { --head-size: 11pt; }
+.print-sheet .rich p, .print-sheet .rich :is(ul, ol, blockquote, pre, table) { margin: 0 0 8pt; }
+.print-sheet .rich li { margin: 2pt 0; }
+.print-sheet .rich li > p { margin: 0; }
+.print-sheet .rich :is(td, th) > p { margin: 0; }
+.print-sheet .rich pre { font-size: 9.5pt; background: var(--bg-deep); }
+.print-sheet .rich pre code { font-size: 9.5pt; }
+.print-sheet .rich .fn-def { font-size: 10pt; }
+/* Everything is shown: toggles open, and nothing of the editor's own (changes waiting, carets, #s). */
+.print-sheet .rich .toggle[data-open="false"] > :not(.toggle-summary) { display: revert; }
+.print-sheet .rich .toggle::before { transform: rotate(90deg); transition: none; }
+.print-sheet :is(.rv-box, .rich-caret, .rich-sel, .rich-hash, .rich-ghost, .table-grip) { display: none !important; }
+.print-sheet .rich .rv-add { background: none; box-shadow: none; }
+.print-sheet .rich :is(pre, blockquote, tr, img, .fn-def, li[data-item-type="task"]) { break-inside: avoid; }
+.print-sheet .rich p { orphans: 3; widows: 3; }
+/* Printed in the app's theme (setting `printInTheme`): its own colours, and its ground over the whole page. */
+.print-sheet.is-themed { --text: inherit; --dim: inherit; --faint: inherit; --line: inherit; --surface: inherit; --surface-hi: inherit; --bg-deep: inherit; --editor-bg: inherit;
+  --accent: inherit; --info: inherit; --link-color: inherit; --bold-color: inherit; --italic-color: inherit; --underline-color: inherit; --selection: inherit; background: var(--bg); }
+.print-sheet.is-themed :is(.print-title, .rich :is(h1, h2, h3, h4, h5, h6)) { color: var(--text); }
+@page { size: letter; margin: 1in; }
+@media print {
+  html, body, #root { height: auto !important; overflow: visible !important; background: #fff !important; }
+  html.print-themed, html.print-themed body { background: var(--bg) !important; }
+  body.is-printing .print-sheet.is-themed { padding: 1in; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  body.is-printing > :not(.print-sheet) { display: none !important; }
+  body.is-printing .print-sheet { position: static; visibility: visible; width: auto; }
 }

@@ -1,7 +1,7 @@
 // A file that is open in the editor is changed from outside (an agent, a script). The change goes into the text on
 // screen and is marked there: added lines green, the lines they replaced red above them, each with Keep and Undo,
-// and a bar at the foot with Keep all / Undo all. Unsaved typing is never lost: the outside change is merged around
-// it, and where both fall on the same lines yours stay and the other version is offered beside them.
+// and a bar at the foot with Accept all / Reject all. Unsaved typing is never lost: the outside change is merged around
+// it, and where both fall on the same lines the outside version goes in with yours in red, for Undo to bring back.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,9 +17,9 @@ export default async function ({ page, shot, work }) {
     const model = window.__monaco.editor.getModels().find((m) => m.uri.path === file);
     const s = window.__store.getState();
     return {
-      text: model.getLinesContent(), dirty: !!s.dirty[file], spans: window.__review.spans(model).map((x) => ({ start: x.start, end: x.end, old: x.old, offer: x.offer ?? null })),
+      text: model.getLinesContent(), dirty: !!s.dirty[file], spans: window.__review.spans(model).map((x) => ({ start: x.start, end: x.end, old: x.old })),
       bar: document.querySelector('.changes-bar .changes-n')?.textContent ?? null,
-      rich: { add: [...document.querySelectorAll('.rich .rv-add')].map((e) => `${e.tagName.toLowerCase()}:${e.textContent.trim().slice(0, 24)}`), old: [...document.querySelectorAll('.rich .rv-old')].map((e) => e.textContent), boxes: document.querySelectorAll('.rich .rv-box').length, offers: [...document.querySelectorAll('.rich .rv-new')].map((e) => e.textContent) },
+      rich: { add: [...document.querySelectorAll('.rich .rv-add')].map((e) => `${e.tagName.toLowerCase()}:${e.textContent.trim().slice(0, 24)}`), old: [...document.querySelectorAll('.rich .rv-old')].map((e) => e.textContent), boxes: document.querySelectorAll('.rich .rv-box').length },
       raw: { add: document.querySelectorAll('.editor-host .rv-add').length, zones: [...document.querySelectorAll('.editor-host .rv-zone')].map((e) => `${e.classList.contains('rv-old') ? 'old' : 'new'}:${e.textContent}`), pills: document.querySelectorAll('.editor-host .rv-pill').length },
       tab: !!document.querySelector('.tab-file.has-changes'),
     };
@@ -73,7 +73,7 @@ export default async function ({ page, shot, work }) {
   s = await st();
   const mine = 'First paragraph, which stays. I am still typing';
   ok('typing and the outside change are both in the text', s.text[2] === mine && s.text[15] === D[15] && s.dirty, JSON.stringify([s.text[2], s.text[15], s.dirty]));
-  ok('only the outside change is marked', s.spans.length === 1 && eq(s.spans[0].old, ['The end.']) && s.spans[0].offer === null, JSON.stringify(s.spans));
+  ok('only the outside change is marked', s.spans.length === 1 && eq(s.spans[0].old, ['The end.']), JSON.stringify(s.spans));
   await page.keyboard.type(', and on', { delay: 5 }); await at(500);
   s = await st();
   if (process.env.DEBUG) console.log(JSON.stringify(await page.evaluate(() => ({ active: document.activeElement?.className, sel: String(document.getSelection()?.anchorNode?.textContent).slice(0, 60), doc: document.querySelector('.rich').innerText.slice(0, 300) }))), JSON.stringify(s.text));
@@ -89,12 +89,12 @@ export default async function ({ page, shot, work }) {
   const E = disk(); E[2] = 'First paragraph, as the agent wants it.'; E[6] = '- pack two bags';
   await write(E);
   s = await st();
-  ok('your line stays, the other change goes in', s.text[2] === `${mine}, and on more` && s.text[6] === '- pack two bags' && s.dirty, JSON.stringify([s.text[2], s.text[6]]));
-  ok('the other version of your line is offered', s.spans.length === 2 && eq(s.spans[0].offer, [E[2]]) && s.rich.offers[0] === E[2] && /1 change, 1 on your unsaved lines/.test(s.bar ?? ''), `${s.bar} ${JSON.stringify(s.spans)}`);
-  await shot('review-3-offer');
-  await page.click('.rich .rv-box.is-offer .rv-undo'); await at(500);
+  ok('both changes go in, over your unsaved line too', s.text[2] === E[2] && s.text[6] === '- pack two bags', JSON.stringify([s.text[2], s.text[6]]));
+  ok('your line is what was there before, with Accept and Reject as any change has', s.spans.length === 2 && eq(s.spans[0].old, [`${mine}, and on more`]) && s.bar === '2 changes' && await page.$$eval('.rich .rv-actions', (e) => e.every((x) => x.textContent === 'AcceptReject')), `${s.bar} ${JSON.stringify(s.spans)}`);
+  await shot('review-3-clash');
+  await page.click('.rich .rv-box >> nth=0 >> .rv-undo'); await at(500);
   s = await st();
-  ok('taking it puts the other version in place of yours', s.text[2] === E[2] && s.spans.length === 1, JSON.stringify(s.text[2]));
+  ok('Undo brings your line back', s.text[2] === `${mine}, and on more` && s.spans.length === 1, JSON.stringify(s.text[2]));
 
   // ----- a second change before the first was looked at -----
   await page.keyboard.press('Meta+s'); await at(700);
@@ -105,6 +105,19 @@ export default async function ({ page, shot, work }) {
   await page.click('.changes-bar .rv-undo'); await at(900);
   s = await st();
   ok('Undo all puts everything back and saves', s.spans.length === 0 && s.text[6] === '- pack bags' && !s.text.includes('A line at the very end.') && eq(disk(), s.text) && !s.dirty, JSON.stringify(s.text.slice(5, 8)));
+
+  // ----- inside a code block, and space alone -----
+  const K = disk(); K.push('```sh', 'echo one', '# a comment', '```', '');
+  await write(K); await page.click('.changes-bar .rv-keep'); await at(300);
+  const L = K.slice(); L[L.indexOf('# a comment')] = '# another comment';
+  await write(L);
+  ok('a changed line of a code block shows the old block as code', await page.$eval('.rich .rv-old', (e) => !!e.querySelector('pre') && !e.querySelector('h1') && e.textContent.includes('echo one')));
+  await page.click('.changes-bar .rv-keep'); await at(300);
+  const M = L.slice(); M.splice(2, 0, '', '');
+  await write(M);
+  s = await st();
+  ok('blank lines alone are not a change to look at', s.spans.length === 0, JSON.stringify(s.spans));
+  M.splice(2, 2); await write(M);
 
   // ----- ⌘Z after a change takes the change and its mark away -----
   await rendered(false); await at(600);

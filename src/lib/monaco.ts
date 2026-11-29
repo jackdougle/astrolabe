@@ -198,14 +198,15 @@ async function refreshOnce(path: string) {
   // Typing in a rendered note reaches the text a moment after the keys: have it now, so it is merged, not lost.
   bus.emit('note.flush', entry.model);
   const dirty = isDirty(entry);
-  const out = review.takeOutside(entry.model, entry.disk, res.text, useStore.getState().settings.reviewChanges);
+  const marked = useStore.getState().settings.reviewChanges;
+  const out = review.takeOutside(entry.model, entry.disk, res.text, marked);
   entry.disk = res.text;
-  if (!dirty) {
+  if (!dirty || entry.model.getValue() === res.text) {
     // The text is the file's again, changes and all.
     entry.savedVersion = entry.model.getAlternativeVersionId();
     useStore.getState().setDirty(path, false);
-  } else if (out.clashes) {
-    useStore.getState().showToast(`${basename(path)} changed on disk where you have unsaved edits. Yours are kept; the other version is shown beside them.`, 6000);
+  } else if (out.clashes && !marked) {
+    useStore.getState().showToast(`${basename(path)} changed on disk where you have unsaved edits. Yours are kept.`, 6000);
   }
 }
 

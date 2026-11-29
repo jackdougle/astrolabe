@@ -7,16 +7,20 @@ import type { Span } from './review';
 
 type Editor = monacoNs.editor.IStandaloneCodeEditor;
 
+/** The room above each change that its Keep and Undo sit in. */
+const HEAD = 32;
+
 export function attachReview(editor: Editor): () => void {
   const marks = editor.createDecorationsCollection();
   let zones: string[] = [];
   let pills: { widget: monacoNs.editor.IOverlayWidget; node: HTMLElement; span: Span; above: number }[] = [];
   let drawn = '';
 
-  /** A block of lines that are not in the text: the old ones (red) or the offered ones (green). */
+  /** A block of lines that are not in the text: the old ones, in red. */
   const block = (lines: string[], cls: string) => {
     const node = document.createElement('div');
     node.className = `rv-zone ${cls}`;
+    editor.applyFontInfo(node); // set as the editor's own lines are
     for (const line of lines) { const row = document.createElement('div'); row.textContent = line || ' '; node.append(row); }
     return node;
   };
@@ -48,8 +52,8 @@ export function attachReview(editor: Editor): () => void {
       const last = model?.getLineCount() ?? 1;
       const line = Math.min(p.span.start, last);
       // Below the last line when the change sits past the end of the file.
-      const top = editor.getTopForLineNumber(line) + (p.span.start > last ? editor.getOption(monaco.editor.EditorOption.lineHeight) : 0) - p.above - scroll;
-      p.node.style.top = `${top + 1}px`;
+      const top = (p.span.start > last ? editor.getBottomForLineNumber(last) : editor.getTopForLineNumber(line) - p.above) - scroll;
+      p.node.style.top = `${top + 3}px`;
       p.node.style.display = top < -4 || top > height - 12 ? 'none' : '';
     }
   };
@@ -67,7 +71,7 @@ export function attachReview(editor: Editor): () => void {
     const model = editor.getModel();
     const list = model ? spans(model) : [];
     const width = editor.getLayoutInfo().contentWidth;
-    const sig = list.map((s) => `${s.id}:${s.start}-${s.end}:${(s.offer ?? s.old).length}`).join(';') + `|${model?.uri.toString() ?? ''}|${width}`;
+    const sig = list.map((s) => `${s.id}:${s.start}-${s.end}:${s.old.length}`).join(';') + `|${model?.uri.toString() ?? ''}|${width}`;
     if (sig === drawn) { place(); return; }
     clear();
     if (!model || !list.length) return;
@@ -75,27 +79,33 @@ export function attachReview(editor: Editor): () => void {
     const last = model.getLineCount();
     marks.set(list.filter((s) => s.end >= s.start).map((s) => ({
       range: { startLineNumber: s.start, startColumn: 1, endLineNumber: s.end, endColumn: 1 },
-      options: { isWholeLine: true, className: s.offer ? 'rv-mine' : 'rv-add', linesDecorationsClassName: s.offer ? 'rv-mine-bar' : 'rv-add-bar', overviewRuler: { color: s.offer ? '#d9a13a88' : '#3fb95088', position: monaco.editor.OverviewRulerLane.Full } },
+      options: { isWholeLine: true, className: 'rv-add', linesDecorationsClassName: 'rv-add-bar', overviewRuler: { color: '#3fb95088', position: monaco.editor.OverviewRulerLane.Full } },
     })));
     const above = new Map<string, number>();
     editor.changeViewZones((acc) => {
       for (const s of list) {
-        const lines = s.offer ?? s.old;
-        if (!lines.length) continue;
-        const node = block(lines, s.offer ? 'rv-new' : 'rv-old');
-        const h = heightOf(node);
-        // Old lines go above the change; offered lines below your own.
-        const after = s.offer ? Math.min(last, Math.max(s.end, s.start - 1)) : Math.min(last, s.start - 1);
-        zones.push(acc.addZone({ afterLineNumber: after, heightInPx: h, domNode: node, suppressMouseDown: true }));
-        if (!s.offer) above.set(s.id, h);
+        const before = Math.min(last, s.start - 1);
+        // Above each change, a strip for its buttons, and under that the old lines.
+        const top = document.createElement('div');
+        const old = s.old.length ? block(s.old, 'rv-old') : null;
+        const oldHeight = old ? heightOf(old) : 0;
+        if (old) { old.style.marginTop = `${HEAD}px`; old.style.height = `${oldHeight}px`; top.append(old); }
+        const margin = document.createElement('div');
+        if (old) {
+          const bar = document.createElement('div');
+          bar.className = 'rv-old-bar';
+          bar.style.cssText = `left:${editor.getLayoutInfo().decorationsLeft}px;top:${HEAD}px;height:${oldHeight}px`;
+          margin.append(bar);
+        }
+        zones.push(acc.addZone({ afterLineNumber: before, heightInPx: HEAD + oldHeight, domNode: top, marginDomNode: margin, suppressMouseDown: true }));
+        above.set(s.id, HEAD + oldHeight);
       }
     });
     for (const s of list) {
       const node = document.createElement('div');
-      node.className = `rv-actions rv-pill${s.offer ? ' is-offer' : ''}`;
+      node.className = 'rv-actions rv-pill';
       node.dataset.change = s.id;
-      if (s.offer) node.append(button('Use theirs', 'rv-undo', () => undo(model, s.id)), button('Keep mine', 'rv-keep', () => keep(model, s.id)));
-      else node.append(button('Keep', 'rv-keep', () => keep(model, s.id)), button('Undo', 'rv-undo', () => undo(model, s.id)));
+      node.append(button('Accept', 'rv-keep', () => keep(model, s.id)), button('Reject', 'rv-undo', () => undo(model, s.id)));
       const widget: monacoNs.editor.IOverlayWidget = { getId: () => `astrolabe.review.${s.id}`, getDomNode: () => node, getPosition: () => null };
       editor.addOverlayWidget(widget);
       pills.push({ widget, node, span: s, above: above.get(s.id) ?? 0 });
