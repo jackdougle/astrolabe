@@ -27,6 +27,34 @@ export default async function ({ app, page, work, cfg }) {
   ok('one undo brings both back', await text() === START, JSON.stringify(await text()));
   await page.keyboard.press('Meta+Shift+z'); await at(500);
   ok('and redo takes both again', await text() === 'Alpha. Beta.[^b]\n\n[^b]: B note.\n', JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(500);
+  // ⌘X on a footnote's line cuts the footnote, and its number goes with it.
+  await page.click('.rich .fn-def p >> nth=1'); await at(250);
+  await page.keyboard.press('Meta+x'); await at(500);
+  ok('⌘X on a footnote takes its number too', await text() === 'Alpha.[^a] Beta.\n\n[^a]: A note.\n', JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(500);
+  ok('one undo brings both back', await text() === START, JSON.stringify(await text()));
+
+  // ----- the same in the raw view -----
+  const raw = (on) => page.evaluate(({ f, on }) => { const s = window.__store.getState(); const p = Object.values(s.panes).find((x) => x.kind === 'editor'); if (p.files.find((x) => x.path === f).rendered === on) s.toggleRendered(p.id, f); }, { f: file, on });
+  await raw(true); await at(700);
+  await page.click('.editor-host .view-line >> nth=0'); await page.keyboard.press('End');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace'); await at(400);
+  ok('raw: deleting a whole number deletes its footnote', await text() === 'Alpha.[^a] Beta.\n\n[^a]: A note.\n', JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(400);
+  ok('raw: one undo brings both back', await text() === START, JSON.stringify(await text()));
+  await page.click('.editor-host .view-line >> nth=2'); await page.keyboard.press('Shift+Meta+k'); await at(400);
+  ok('raw: deleting a footnote\'s line deletes its number', (await text()).replace(/\n{3,}/g, '\n\n') === 'Alpha. Beta.[^b]\n\n[^b]: B note.\n', JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(400);
+  ok('raw: one undo brings both back', await text() === START, JSON.stringify(await text()));
+  await page.keyboard.press('Meta+Shift+z'); await at(400);
+  ok('raw: and one redo takes both again', !(await text()).includes('[^a]'), JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(400);
+  await page.click('.editor-host .view-line >> nth=0'); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Backspace'); await at(400);
+  ok('raw: changing a label a character at a time deletes nothing else', await text() === 'Alpha.[^a] Beta.[^]\n\n[^a]: A note.\n\n[^b]: B note.\n', JSON.stringify(await text()));
+  await page.keyboard.press('Meta+z'); await at(300);
+  await raw(false); await page.keyboard.press('Meta+s'); await at(500);
 
   // ----- ⌘P -----
   const note = path.join(work, 'notes', 'Weekly plan.md');

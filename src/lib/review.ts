@@ -38,6 +38,10 @@ const watchers = new Set<() => void>();
 let version = 0;
 let seq = 0;
 const changed = () => { version += 1; watchers.forEach((fn) => fn()); };
+let applying = 0;
+/** True while this file is changing the text itself (an outside change going in, a Reject, a take-back). */
+export const applyingReview = () => applying > 0;
+const busy = <T>(fn: () => T): T => { applying += 1; try { return fn(); } finally { applying -= 1; } };
 
 export function subscribe(fn: () => void) { watchers.add(fn); return () => { watchers.delete(fn); }; }
 export const reviewVersion = () => version;
@@ -172,7 +176,7 @@ export function takeOutside(model: Model, base: string, theirs: string, review: 
   }
   const ops = diffLines(mine, lines).map((c) => swap(model, c.a0, c.a1, lines.slice(c.b0, c.b1)));
   // One step of its own in the file's undo history: ⌘Z takes back this change, not the one before with it.
-  if (ops.length) { model.pushStackElement(); model.pushEditOperations([], ops, () => null); model.pushStackElement(); }
+  if (ops.length) busy(() => { model.pushStackElement(); model.pushEditOperations([], ops, () => null); model.pushStackElement(); });
   window.clearTimeout(st.timer);
   model.deltaDecorations(st.held.map((h) => h.deco), []);
   st.held = [];
@@ -229,7 +233,7 @@ export function takeBack(model: Model): string | null {
   const st = states.get(model);
   if (!st || !canTakeBack(model)) return null;
   const top = st.done.pop()!;
-  if (top.reject) void model.undo();
+  if (top.reject) busy(() => { void model.undo(); });
   const ids: string[] = [];
   const n = model.getLineCount();
   for (const k of top.marks) {
@@ -258,7 +262,7 @@ export function undo(model: Model, id?: string) {
   // One step in the file's undo history, so ⌘Z (takeBack) can put it all back at once.
   model.pushStackElement();
   // From the bottom up, one at a time, so the lines above keep their numbers and two that touch cannot collide.
-  for (const s of list.sort((a, b) => b.start - a.start || b.end - a.end)) model.pushEditOperations([], [swap(model, s.start - 1, Math.max(s.start - 1, s.end), s.old)], () => null);
+  for (const s of list.sort((a, b) => b.start - a.start || b.end - a.end)) busy(() => model.pushEditOperations([], [swap(model, s.start - 1, Math.max(s.start - 1, s.end), s.old)], () => null));
   model.pushStackElement();
   st.done.push({ reject: true, version: model.getAlternativeVersionId(), marks, saved: clean });
   window.clearTimeout(st.timer);

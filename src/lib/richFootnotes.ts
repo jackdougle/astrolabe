@@ -225,8 +225,7 @@ function labelsIn(doc: PMNode) {
 /** A footnote and its number go together: deleting the last number of a footnote deletes the footnote, and deleting a
  *  footnote deletes its numbers. The second deletion is part of the first edit, so one undo brings both back. */
 function linkedDeletes(trs: readonly Transaction[], old: EditorState, state: EditorState) {
-  // Not for what was cut (it is usually pasted back somewhere), nor for the file being read in.
-  if (!trs.some((tr) => tr.docChanged) || trs.some((tr) => tr.getMeta('uiEvent') === 'cut')) return null;
+  if (!trs.some((tr) => tr.docChanged)) return null;
   const was = labelsIn(old.doc);
   if (!was.refs.size && !was.defs.size) return null;
   const now = labelsIn(state.doc);

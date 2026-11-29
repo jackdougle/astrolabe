@@ -9,8 +9,9 @@ import { carried, carry } from '../lib/handoff';
 import { attachEmoji, contextValue, loadFile, loneColon, monaco, monoFont, overflowNode } from '../lib/monaco';
 import { bus, paneHandles } from '../lib/panes';
 import { pasteLink } from '../lib/rawMarkdown';
-import { keep as keepChanges, reviewVersion, spans as changeSpans, subscribe as onChanges, undo as undoChanges } from '../lib/review';
+import { applyingReview, keep as keepChanges, reviewVersion, spans as changeSpans, subscribe as onChanges, undo as undoChanges } from '../lib/review';
 import { attachReview, revealNext } from '../lib/reviewMonaco';
+import { attachRawFootnotes } from '../lib/rawFootnotes';
 import { nextLabel } from '../lib/richFootnotes';
 import { drawWires, rgb } from '../lib/titleWires';
 import { localImageAddress } from '../lib/richImages';
@@ -255,6 +256,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
     });
     attachEmoji(editor, () => ['markdown', 'plaintext'].includes(editor.getModel()?.getLanguageId() ?? ''));
     const offReview = attachReview(editor);
+    const offRawNotes = attachRawFootnotes(editor, () => !renderedRef.current, applyingReview);
     const onPaste = (e: ClipboardEvent) => { pasteLink(editor, e); };
     hostRef.current!.addEventListener('paste', onPaste, true);
     const host = hostRef.current!;
@@ -314,7 +316,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       editor.pushUndoStop();
       editor.focus();
     });
-    return () => { offFootnote(); offReview(); offAttach(); offFind(); uncarry(); host.removeEventListener('paste', onPaste, true); paneHandles.delete(pane.id); editor.dispose(); editorRef.current = null; };
+    return () => { offRawNotes(); offFootnote(); offReview(); offAttach(); offFind(); uncarry(); host.removeEventListener('paste', onPaste, true); paneHandles.delete(pane.id); editor.dispose(); editorRef.current = null; };
   }, [pane.id]);
 
   // Show the active file, keeping each file's scroll position and cursor.
