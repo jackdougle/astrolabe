@@ -752,6 +752,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
       line += newlines(seg.src);
     }
     const decos: Decoration[] = [];
+    const opened = new Set<number>();
     let sig = '';
     for (const s of list) {
       const marked: { from: number; to: number }[] = [];
@@ -767,7 +768,29 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
         for (const b of blocks) {
           if (b.l0 > s.end || s.start > b.l1) continue;
           let items: { from: number; to: number }[] | null = null;
-          if (b.seg.nodes.length === 1 && isList(b.node)) {
+          if (b.seg.nodes.length === 1 && b.node.type.name === 'toggle') {
+            // Inside a toggle: the blocks it holds (after its title) are the file's blocks between its tags.
+            try {
+              const kids = ((remark.parse(relaxLists(b.seg.src)) as MdNode).children ?? []).filter((k) => k.type !== 'html');
+              const blocks: { node: PMNode; at: number }[] = [];
+              b.node.forEach((child, offset, i) => { if (i > 0) blocks.push({ node: child, at: b.from + 1 + offset }); });
+              if (kids.length === blocks.length && kids.every((k) => k.position)) {
+                const found: { from: number; to: number }[] = [];
+                kids.forEach((k, i) => {
+                  const l0 = b.l0 + k.position!.start.line - 1;
+                  const l1 = b.l0 + k.position!.end.line - 1;
+                  if (l0 > s.end || s.start > l1) return;
+                  const { node, at } = blocks[i];
+                  const before = found.length;
+                  if (k.type === 'list' && isList(node) && itemsIn(k, node, at + 1, b.l0, s, found) && found.length > before) return;
+                  found.length = before;
+                  found.push({ from: at, to: at + node.nodeSize });
+                });
+                if (found.length) items = found;
+              }
+            } catch { /* the whole toggle, then */ }
+          }
+          if (!items && b.seg.nodes.length === 1 && isList(b.node)) {
             try {
               const tree = remark.parse(relaxLists(b.seg.src)) as MdNode;
               const lists = (tree.children ?? []).filter((k) => k.type === 'list');
@@ -779,15 +802,51 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
         }
       }
       for (const m of marked) decos.push(Decoration.node(m.from, m.to, { class: 'rv-add' }));
+      // Every toggle the change sits in opens while it waits.
+      const inside = marked.length ? marked.map((m) => m.from) : [blocks.find((b) => b.l1 >= s.start)?.from ?? -1];
+      for (const p of inside) {
+        if (p < 0) continue;
+        const $m = view.state.doc.resolve(p);
+        for (let d = $m.depth; d > 0; d--) if ($m.node(d).type.name === 'toggle') opened.add($m.before(d));
+      }
       // What was taken out is shown above the change.
       const next = blocks.find((b) => b.l1 >= s.start);
       const at = marked.length ? marked[0].from : next ? next.from : pos;
       decos.push(Decoration.widget(at, box(s, old), { side: -1, key: `${s.id}:${old.join('\n')}`, ignoreSelection: true, stopEvent: () => true }));
       sig += `${s.id}:${old.join('\n')}@${at}:${marked.map((m) => `${m.from}-${m.to}`).join(',')};`;
     }
+    for (const at of opened) { const node = view.state.doc.nodeAt(at); if (node) decos.push(Decoration.node(at, at + node.nodeSize, { class: 'rv-open' })); }
+    sig += [...opened].join(',');
     if (sig === painted) return;
     painted = sig;
     view.dispatch(view.state.tr.setMeta(reviewKey, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false));
+    numberOld();
+  };
+  /** The old lines of a change made inside a list are a list of their own, one layer deeper than the items they stand
+   *  for. They take the markers those items have: the same kind of number or bullet for their depth, counting from
+   *  the item's own number. */
+  const ORDERED = ['decimal', 'lower-alpha', 'lower-roman', 'square'];
+  const BULLETS = ['disc', 'circle', 'square'];
+  const layer = (e: Element) => e.matches('ol, ul') || (e.matches('.toggle') && !!e.parentElement?.closest('li'));
+  const depthOf = (el: Element, stop: Element) => { let n = 0; for (let e = el.parentElement; e && e !== stop; e = e.parentElement) if (layer(e)) n += 1; return n; };
+  const numberOld = () => {
+    for (const box of view.dom.querySelectorAll<HTMLElement>('.rv-box')) {
+      const host = box.parentElement;
+      const inList = !!host?.matches('ol, ul');
+      // How many layers the items the old ones stand for are in: the list holding the box, and what holds that.
+      const base = inList ? depthOf(host!, view.dom) : depthOf(box, view.dom);
+      for (const list of box.querySelectorAll<HTMLElement>('.rv-old ol, .rv-old ul')) {
+        const depth = base + depthOf(list, box);
+        list.style.listStyleType = list.matches('ol') ? ORDERED[depth % ORDERED.length] : BULLETS[Math.min(depth, BULLETS.length - 1)];
+      }
+      // The first old item counts on from the items before it.
+      const top = box.querySelector<HTMLElement>('.rv-old > ol');
+      if (top && inList && host!.matches('ol')) {
+        let n = Number(host!.getAttribute('start') ?? 1);
+        for (let e = box.previousElementSibling; e; e = e.previousElementSibling) if (e.matches('li')) n += 1;
+        top.setAttribute('start', String(n));
+      }
+    }
   };
   const offChanges = onChanges(paint);
   // Before a change from outside is merged in, what was typed here in the last moment is written to the file's text.

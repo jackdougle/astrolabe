@@ -16,19 +16,43 @@ export function attachReview(editor: Editor): () => void {
   let pills: { widget: monacoNs.editor.IOverlayWidget; node: HTMLElement; span: Span; above: number }[] = [];
   let drawn = '';
 
-  /** A block of lines that are not in the text: the old ones, in red. */
+  /** A block of lines that are not in the text: the old ones, in red. They are set and wrapped as the editor's own
+   *  lines are (same font, same width in characters, same places a line may break, continuation lines indented as
+   *  far as the line's start), so the words an old and a new line share end their rows at the same places. */
   const block = (lines: string[], cls: string) => {
     const node = document.createElement('div');
     node.className = `rv-zone ${cls}`;
-    editor.applyFontInfo(node); // set as the editor's own lines are
-    for (const line of lines) { const row = document.createElement('div'); row.textContent = line || ' '; node.append(row); }
+    editor.applyFontInfo(node);
+    const columns = editor.getLayoutInfo().wrappingColumn;
+    const tab = editor.getModel()?.getOptions().tabSize ?? 4;
+    const after = editor.getOption(monaco.editor.EditorOption.wordWrapBreakAfterCharacters);
+    const before = editor.getOption(monaco.editor.EditorOption.wordWrapBreakBeforeCharacters);
+    for (const line of lines) {
+      const row = document.createElement('div');
+      let indent = 0;
+      for (const ch of /^[ \t]*/.exec(line)![0]) indent += ch === '\t' ? tab - (indent % tab) : 1;
+      // In characters (ch): the editor counts its wrapping width in characters, and a character's real width can differ
+      // a little from the one it reports. The editor counts the space a row breaks at as part of the row; the browser
+      // lets it hang past the edge, so the row is one character narrower.
+      row.style.cssText = `max-width:${columns > 1 ? `calc(${columns - 1}ch + 0.2px)` : 'none'};padding-left:${indent}ch;text-indent:-${indent}ch`;
+      let run = '';
+      const flush = () => { if (run) { row.append(run); run = ''; } };
+      for (const ch of line || ' ') {
+        if (before.includes(ch) && run) { flush(); row.append(document.createElement('wbr')); }
+        // The browser would break after a hyphen; the editor does not.
+        run += ch === '-' ? '-\u2060' : ch;
+        if (after.includes(ch) && ch !== ' ' && ch !== '\t') { flush(); row.append(document.createElement('wbr')); }
+      }
+      flush();
+      node.append(row);
+    }
     return node;
   };
   /** How tall it will be at the editor's width, lines wrapped as the editor wraps them. */
   const heightOf = (node: HTMLElement) => {
     const info = editor.getLayoutInfo();
     const probe = document.createElement('div');
-    probe.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;width:${Math.max(40, info.contentWidth - info.verticalScrollbarWidth)}px`;
+    probe.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;width:${Math.max(40, info.contentWidth)}px`;
     editor.applyFontInfo(probe);
     probe.append(node);
     editor.getDomNode()?.append(probe);
