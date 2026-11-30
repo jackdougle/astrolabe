@@ -141,7 +141,6 @@ body:not(.is-dragging-tab) :is(.tab-group:not(.is-target), .toptab.filetab):hove
   background: color-mix(in srgb, var(--surface-hi) 72%, transparent);
 }
 body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
-  --tab-flash: 0%;
   background: transparent;
 }
 /* The tab whose window is showing below is cut like a folder's tab: it runs down through the row's bottom line and takes
@@ -155,8 +154,23 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
 }
 .tab-group.is-front:has(> .toptab.is-active), .toptab.filetab.is-active { --tab-outline: color-mix(in srgb, var(--line), var(--text) 30%); }
 /* The terminals' ground is the window's own tint; the editors' is solid. */
-.tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover { background: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
-.toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover { background: var(--editor-bg); }
+.tab-group.is-front { --fold-bg: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
+.toptab.filetab:is(.is-active, .is-shown) { --fold-bg: var(--editor-bg); }
+.tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover,
+.toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover { background: var(--fold-bg); }
+/* At its foot the folder's sides curve out into the row's bottom line, the top corners' rounding turned inside out.
+   Each curve is a small square beside the tab: a ring of the outline's colour around its outer corner, and the
+   tab's ground beyond it, which also covers the last of the tab's straight side. */
+.tab-group.is-front { overflow: visible; }
+.tab-group.is-front::before, .tab-group.is-front::after, .toptab.filetab:is(.is-active, .is-shown)::before, .toptab.filetab:is(.is-active, .is-shown)::after {
+  content: ""; position: absolute; bottom: -1px; width: 8px; height: 8px; pointer-events: none;
+}
+.tab-group.is-front::before, .toptab.filetab:is(.is-active, .is-shown)::before {
+  left: -8px; background: radial-gradient(circle at 0 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
+}
+.tab-group.is-front::after, .toptab.filetab:is(.is-active, .is-shown)::after {
+  right: -8px; background: radial-gradient(circle at 100% 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
+}
 /* Inside the folder, a split tab's segments are told apart by their words alone. */
 .tab-group.is-front > :is(.toptab, .tab-num) { background: transparent !important; }
 .tab-group, .toptab.filetab { transition: height var(--enter) var(--ease-out), background-color 0.2s ease, border-color 0.2s ease; }
@@ -270,11 +284,14 @@ body.is-moving-pane .stack { pointer-events: none; }
 .tab-mark.is-failed { border-color: var(--err); background: var(--err); }
 .tab-mark.is-ok { border-color: var(--ok); background: var(--ok); }
 /* A command finished in a terminal you are not looking at: its segment flashes once, then keeps its coloured mark until you visit. */
-.toptab.is-finished { animation: tab-flash 1.8s ease-in-out 1; }
+/* A command finished: the whole tab glows once, softly, and fades (a failure in the error colour). The glow is an
+   inset shadow, so it lies over the tab's own ground (a folder's included) and under its words. */
+.tab-group:has(> .toptab.is-finished) { animation: tab-flash 2.2s ease-in-out 1; }
+.tab-group:has(> .toptab.is-finished.is-failed) { animation-name: tab-flash-failed; }
+.tab-group:has(> .toptab.is-finished) > :is(.toptab, .tab-num) { background-color: transparent; }
 .toptab.is-finished .top-app { color: var(--text); }
-@keyframes tab-flash { 20%, 65% { background-color: color-mix(in srgb, var(--neon) var(--tab-flash, 34%), transparent); } }
-.toptab.is-finished.is-failed { animation-name: tab-flash-failed; }
-@keyframes tab-flash-failed { 20%, 65% { background-color: color-mix(in srgb, var(--err) var(--tab-flash, 34%), transparent); } }
+@keyframes tab-flash { 30%, 55% { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--neon) 13%, transparent); } }
+@keyframes tab-flash-failed { 30%, 55% { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--err) 15%, transparent); } }
 
 .side-title { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 8px 6px 14px; color: var(--dim); font-weight: 600; }
 .side-title span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -893,7 +910,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
   .pane.is-entering, .tab-area.is-entering, .toptab.is-entering, .tab-group { animation: none; }
   .toptab, .zone, .area { transition: none; }
   .tab-file.is-dirty { animation: none; }
-  .toptab.is-finished { animation: none; }
+  .tab-group:has(> .toptab.is-finished) { animation: none; }
   .app { transition: none; }
   .rich-caret.is-smooth { transition: none; }
   .tab-mark.is-running { animation: none; }
