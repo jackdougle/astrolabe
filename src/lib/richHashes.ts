@@ -111,8 +111,17 @@ function atHashes(state: EditorState) {
 }
 /** Backspace where a heading's words begin, its #s on show, deletes the space after them, as in the file: the #s all
  *  stay, and without the space the line is an ordinary one (`edited`, below) until it is typed again. */
+/** Backspace in front of the #s (the very start of the line) never changes the heading: nothing there is the
+ *  heading's to lose. An empty line straight above it goes, as it would before any line; otherwise nothing happens. */
 export const hashBackspace: Cmd = (state, dispatch) => {
   const here = atHashes(state);
+  if (here && here.offset === 0) {
+    // (For a toggle heading, the line above the whole toggle.)
+    const $at = state.doc.resolve(isTitle(here.node) ? state.selection.$head.before(-1) : here.pos);
+    const above = $at.nodeBefore;
+    if (dispatch && above?.type.name === 'paragraph' && !above.content.size) dispatch(state.tr.delete($at.pos - above.nodeSize, $at.pos).scrollIntoView());
+    return true;
+  }
   if (!here || !here.n || here.offset !== here.n) return false; // (among the #s, or with none on show, Backspace does what it does anywhere)
   const at = state.selection.head;
   if (dispatch) dispatch(state.tr.delete(at - 1, at).scrollIntoView());
