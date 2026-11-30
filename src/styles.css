@@ -144,6 +144,22 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
   --tab-flash: 0%;
   background: transparent;
 }
+/* The tab whose window is showing below is cut like a folder's tab: it runs down through the row's bottom line and takes
+   the ground of the terminal or editor under it, so the two read as one piece. The front terminal tab over the
+   terminals, and over each editor the file it shows. The one with the keyboard has the brighter outline. */
+.tab-row, .file-row { align-self: stretch; }
+.tab-group.is-front, .toptab.filetab:is(.is-active, .is-shown) {
+  align-self: flex-end; height: calc(var(--bar) - 6px); margin-bottom: -1px;
+  border-radius: 7px 7px 0 0; border-bottom-color: transparent !important;
+  --tab-outline: var(--line);
+}
+.tab-group.is-front:has(> .toptab.is-active), .toptab.filetab.is-active { --tab-outline: color-mix(in srgb, var(--line), var(--text) 30%); }
+/* The terminals' ground is the window's own tint; the editors' is solid. */
+.tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover { background: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
+.toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover { background: var(--editor-bg); }
+/* Inside the folder, a split tab's segments are told apart by their words alone. */
+.tab-group.is-front > :is(.toptab, .tab-num) { background: transparent !important; }
+.tab-group, .toptab.filetab { transition: height var(--enter) var(--ease-out), background-color 0.2s ease, border-color 0.2s ease; }
 /* A temporary tab (a file opened to look at, which the next file opened takes the place of) has its name slanted. */
 .toptab.filetab.is-temp .filetab-name { font-style: italic; }
 .tab-file { flex: none; display: grid; place-items: center; width: 9px; margin: 0 -1px; color: var(--faint); }

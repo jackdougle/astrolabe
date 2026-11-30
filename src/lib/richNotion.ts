@@ -346,7 +346,10 @@ function retype(state: EditorState, start: number, end: number, kind: Kind, opts
   let after: PMNode | null = null; // for a toggle, the items after it, which do too
   // A toggle stands apart from the other kinds: a note becomes one, or one becomes a note, by itself, and what it
   // holds stays as it was.
-  const alone = kind === 'toggle' || $start.parent.type.name === 'toggle_summary';
+  // So does a new, empty line in a list (Enter, then the mark): a numbered point started under a bullet is that one
+  // point, and the bullets after it stay bullets, ready for Tab to tuck it under the one above.
+  const blank = !!here && here.item.childCount === 1 && $start.parent.content.size === 0;
+  const alone = kind === 'toggle' || $start.parent.type.name === 'toggle_summary' || blank;
   if (here) {
     const was: Kind = here.list.type.name === 'ordered_list' ? 'number' : here.item.attrs.checked != null ? 'todo' : 'bullet';
     // A number typed at the start of a numbered list's first item is the number the list counts from (as in a

@@ -2,7 +2,8 @@
 // the single source of truth: this view reads from it, and writes the whole
 // document back to it after each edit made here.
 import { defaultValueCtx, Editor, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core';
-import { commonmark, headingIdGenerator, wrapInBlockquoteInputRule, wrapInHeadingInputRule } from '@milkdown/kit/preset/commonmark';
+import type { MilkdownPlugin } from '@milkdown/kit/ctx';
+import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, headingIdGenerator, inlineCodeInputRule, strongInputRule, wrapInBlockquoteInputRule, wrapInHeadingInputRule } from '@milkdown/kit/preset/commonmark';
 import { gfm, remarkGFMPlugin, strikethroughInputRule, wrapInTaskListInputRule } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { clipboard } from '@milkdown/kit/plugin/clipboard';
@@ -26,6 +27,7 @@ import { openLink } from './links';
 import { collapseLinks } from './richCollapse';
 import { closeLinkBox, promptLink, setLink, showLinkBox } from './richLink';
 import { emojiFor } from './monaco';
+import { fenceEnter, fenceExit, inlineMarks } from './richInline';
 import { caret, copyLines, deleteLines, lineBelow, moveLines, pairs, selectLines } from './richEditing';
 import type { Cmd } from './richEditing';
 import { continueNumbers, joinNotes, notion, notionRules, taskEnter, toggleBackspace, toggleClick, toggleEnter, toggleMarks, toggleOpen } from './richNotion';
@@ -156,11 +158,11 @@ export function relaxLists(md: string) {
 const extras = $prose(() => keymap({
   'Alt-ArrowUp': moveLines(-1), 'Alt-ArrowDown': moveLines(1), 'Shift-Alt-ArrowUp': copyLines(-1), 'Shift-Alt-ArrowDown': copyLines(1),
   'Shift-Mod-k': deleteLines, 'Ctrl-l': selectLines,
-  // Strike through. Tildes are left alone as typed, so a path or an "about" (~/notes, ~5) is never taken for one.
+  // Strike through (or ~~two tildes~~ each side, richInline.ts). A lone tilde is left alone, so a path or an "about" (~/notes, ~5) is never taken for one.
   // ⌘U underlines the selected words (in the file, <u>words</u>). With nothing selected ⌘U hides the terminal (commands.ts).
   'Mod-u': (state, dispatch) => { const u = state.schema.marks.underline; return !!u && !state.selection.empty && toggleMark(u)(state, dispatch); },
   'Shift-Mod-x': (state, dispatch) => { const strike = state.schema.marks.strike_through; return !!strike && toggleMark(strike)(state, dispatch); }, // ⌘L copies the file's path (commands.ts)
-  Enter: (state, dispatch) => slashFile(state, dispatch) || hashEnter(state, dispatch) || toggleEnter(state, dispatch) || taskEnter(state, dispatch),
+  Enter: (state, dispatch) => fenceEnter(state, dispatch) || fenceExit(state, dispatch) || slashFile(state, dispatch) || hashEnter(state, dispatch) || toggleEnter(state, dispatch) || taskEnter(state, dispatch),
   'Mod-Enter': (state, dispatch) => toggleOpen(state, dispatch) || toggleTask(state, dispatch) || lineBelow(state, dispatch),
   Backspace: (state, dispatch) => footnoteBackspace(state, dispatch) || hashBackspace(state, dispatch) || toggleBackspace(state, dispatch) || dropBlank(state, dispatch),
   // Only the notes the caret is on or the selection touches move; what is nested under them stays where it is (richIndent.ts).
@@ -430,9 +432,10 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
         save();
       });
     })
-    // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts.
-    .use(commonmark.filter((plugin) => plugin !== wrapInBlockquoteInputRule && plugin !== wrapInHeadingInputRule)).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(collapseLinks).use(hashMark).use(headingRule)
-    .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(continueNumbers).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
+    // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts,
+    // and its rules for `code`, *italic* and **bold**, for richInline.ts (which also takes them typed in any order, and leaves 2 * 3 alone).
+    .use(commonmark.filter((plugin) => !([wrapInBlockquoteInputRule, wrapInHeadingInputRule, inlineCodeInputRule, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule] as MilkdownPlugin[]).includes(plugin))).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(collapseLinks).use(hashMark).use(headingRule)
+    .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(inlineMarks).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(continueNumbers).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
     .create();
 
   // The file and the note are kept in step block by block. Each top-level block of the note is tied to the
