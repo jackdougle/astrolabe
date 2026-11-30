@@ -4,7 +4,7 @@
 // The note is rendered afresh, out of sight, so it prints the same from the raw view and with every toggle open.
 import { basename } from './api';
 import { api } from './api';
-import { loadFile } from './monaco';
+import { loadFile, monaco } from './monaco';
 import { useStore } from './store';
 import { mountRich } from './richMarkdown';
 
@@ -30,8 +30,11 @@ export async function printNote(path: string) {
     const root = document.createElement('div');
     sheet.append(title, root);
     document.body.append(sheet);
-    const note = await mountRich(root, entry.model, () => {});
-    done = () => { note.destroy(); sheet.remove(); pageRule?.remove(); document.documentElement.classList.remove('print-themed'); document.body.classList.remove('is-printing'); busy = false; };
+    // A copy of the text, so putting the footnotes in order for the page leaves the file as it is.
+    const copy = monaco.editor.createModel(entry.model.getValue(), 'markdown', entry.model.uri.with({ query: `print${Date.now()}` }));
+    const note = await mountRich(root, copy, () => {});
+    note.sortFootnotes();
+    done = () => { note.destroy(); copy.dispose(); sheet.remove(); pageRule?.remove(); document.documentElement.classList.remove('print-themed'); document.body.classList.remove('is-printing'); busy = false; };
     root.querySelector<HTMLElement>('.rich')?.setAttribute('contenteditable', 'false');
     // Pictures and fonts are in before the page is laid out.
     const pictures = [...sheet.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((ok) => { img.addEventListener('load', ok); img.addEventListener('error', ok); })));

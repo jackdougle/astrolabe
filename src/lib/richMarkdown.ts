@@ -28,10 +28,10 @@ import { closeLinkBox, promptLink, setLink, showLinkBox } from './richLink';
 import { emojiFor } from './monaco';
 import { caret, copyLines, deleteLines, lineBelow, moveLines, pairs, selectLines } from './richEditing';
 import type { Cmd } from './richEditing';
-import { joinNotes, notion, notionRules, taskEnter, toggleBackspace, toggleClick, toggleEnter, toggleMarks, toggleOpen } from './richNotion';
+import { continueNumbers, joinNotes, notion, notionRules, taskEnter, toggleBackspace, toggleClick, toggleEnter, toggleMarks, toggleOpen } from './richNotion';
 import { hashBackspace, hashEnter, hashes, hashMark, headingId, headingRule, unhashed } from './richHashes';
 import { imageAddress, imageDrops, imageView } from './richImages';
-import { definedLabels, footnoteBackspace, footnoteNumbers, footnotes, insertFootnote, missingLabels, readBlocks } from './richFootnotes';
+import { definedLabels, footnoteBackspace, footnoteNumbers, footnotes, insertFootnote, missingLabels, readBlocks, sortFootnotes } from './richFootnotes';
 import { markdownPaste } from './richPaste';
 import { dropBlank, indentNotes, outdentNotes } from './richIndent';
 import { drawnSelection } from './richSelection';
@@ -364,7 +364,7 @@ const linkPaste = $prose(() => new Plugin({
   },
 }));
 
-export interface RichHandle { footnote(): void; focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; readOnly: boolean }
+export interface RichHandle { footnote(): void; sortFootnotes(): void; focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; readOnly: boolean }
 
 /** The language tag of a block shown as its Markdown source, for text the rendered view has no way to show. */
 const SOURCE = 'astrolabe:source';
@@ -432,7 +432,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     })
     // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts.
     .use(commonmark.filter((plugin) => plugin !== wrapInBlockquoteInputRule && plugin !== wrapInHeadingInputRule)).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(collapseLinks).use(hashMark).use(headingRule)
-    .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
+    .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(continueNumbers).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
     .create();
 
   // The file and the note are kept in step block by block. Each top-level block of the note is tied to the
@@ -740,7 +740,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     if (destroyed) return;
     const list = changeSpans(model);
     if (!list.length) {
-      if (painted) { painted = ''; view.dispatch(view.state.tr.setMeta(reviewKey, DecorationSet.empty).setMeta('addToHistory', false)); }
+      if (painted) { painted = ''; view.dispatch(view.state.tr.setMeta(reviewKey, DecorationSet.empty).setMeta('addToHistory', false)); roomLater(); }
       return;
     }
     // The note has to be in step with the file for lines to be found in it; if typing is still on its way, this runs again when it lands.
@@ -850,6 +850,21 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
       }
       box.classList.toggle('needs-room', clash);
     }
+    requestAnimationFrame(() => requestAnimationFrame(underTitle));
+  };
+  /** The file's name can sit where a change's buttons are (beside the first line, EditorPane.tsx's NoteTitle). Then the
+   *  name fades almost away and goes behind the note, so the buttons are what a click there reaches. */
+  const underTitle = () => {
+    if (destroyed) return;
+    const title = view.dom.closest('.markdown')?.querySelector<HTMLElement>('.rich-title');
+    if (!title) return;
+    roomWatch.observe(title); // renaming changes its width
+    const t = title.getBoundingClientRect();
+    const under = [...view.dom.querySelectorAll<HTMLElement>('.rv-actions')].some((a) => {
+      const r = a.getBoundingClientRect();
+      return r.width > 0 && r.right > t.left && r.left < t.right && r.bottom > t.top && r.top < t.bottom;
+    });
+    title.classList.toggle('under-buttons', under);
   };
   let roomFrame = 0;
   roomLater = () => { if (!roomFrame) roomFrame = requestAnimationFrame(() => { roomFrame = 0; makeRoom(); }); };
@@ -907,6 +922,8 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
   return {
     get readOnly() { return readOnly; },
     footnote() { insertFootnote(view); },
+    /** The footnotes in the order of their numbers, without an undo step (for the printed copy). */
+    sortFootnotes() { const tr = sortFootnotes(view.state); if (tr) view.dispatch(tr.setMeta('addToHistory', false)); },
     focus() { try { editor.action((ctx) => ctx.get(editorViewCtx).focus()); } catch {} },
     /** Caret on an empty paragraph at the end, adding one if the note ends in text. */
     focusEnd() {

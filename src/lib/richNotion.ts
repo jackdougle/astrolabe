@@ -349,6 +349,12 @@ function retype(state: EditorState, start: number, end: number, kind: Kind, opts
   const alone = kind === 'toggle' || $start.parent.type.name === 'toggle_summary';
   if (here) {
     const was: Kind = here.list.type.name === 'ordered_list' ? 'number' : here.item.attrs.checked != null ? 'todo' : 'bullet';
+    // A number typed at the start of a numbered list's first item is the number the list counts from (as in a
+    // Google Doc). Further down the list it stays as typed: Markdown has no way to restart a list in the middle.
+    if (was === 'number' && kind === 'number' && opts.order != null && here.index === 0) {
+      tr.setNodeMarkup(here.listAt, undefined, { ...here.list.attrs, order: opts.order });
+      return tr;
+    }
     if (was === kind) return null;
     const before: PMNode[] = [];
     const behind: PMNode[] = [];
@@ -406,6 +412,41 @@ function seams(doc: PMNode) {
 // just above a list, the line between two lists deleted) makes them one list. Otherwise they would look like one
 // list with a gap in it, and be written to the file as two, the second with a different mark. Lists that were
 // already apart when the file was read are left alone, as is anything an undo brings back.
+/** A numbered list cut in two by prose between its items (Enter on an empty item lifts it out) keeps counting below
+ *  the prose, as a Google Doc does: the second part starts one past where the first ends. Its number is then its
+ *  own (it is written in the file), so later changes above do not move it; a number typed at its start sets it. */
+export const continueNumbers = $prose(() => new Plugin({
+  appendTransaction(trs, old, state) {
+    // The edit itself is the first transaction; others may have been appended to it out of the history (#s shown).
+    if (!trs.some((tr) => tr.docChanged) || trs.some((tr) => tr.getMeta('history$')) || trs[0].getMeta('addToHistory') === false) return null;
+    const map = (p: number) => trs.reduce((at, tr) => tr.mapping.map(at, 1), p);
+    let tr: Transaction | null = null;
+    old.doc.descendants((list, pos) => {
+      if (list.type.name !== 'ordered_list') return true;
+      // Which list each of its items is in now.
+      const now = new Map<number, PMNode>();
+      list.forEach((_item, offset) => {
+        const $p = state.doc.resolve(Math.min(map(pos + 1 + offset), state.doc.content.size));
+        if ($p.parent.type.name === 'ordered_list' && $p.nodeAfter?.type.name === 'list_item') now.set($p.before(), $p.parent);
+      });
+      if (now.size < 2) return true;
+      const parts = [...now.entries()].sort((a, b) => a[0] - b[0]);
+      for (let i = 1; i < parts.length; i++) {
+        const [at, node] = parts[i];
+        const [, prev] = parts[i - 1];
+        const want = ((prev.attrs.order as number) ?? 1) + prev.childCount;
+        // Only a part that merely took the list's own number along; one given a number of its own keeps it.
+        if (node.attrs.order !== list.attrs.order || node.attrs.order === want) continue;
+        tr ??= state.tr;
+        tr.setNodeMarkup(at, undefined, { ...node.attrs, order: want });
+        parts[i] = [at, node.type.create({ ...node.attrs, order: want }, node.content)];
+      }
+      return true;
+    });
+    return tr;
+  },
+}));
+
 export const joinNotes = $prose(() => new Plugin({
   appendTransaction(trs, old, state) {
     if (!trs.some((tr) => tr.docChanged) || trs.some((tr) => tr.getMeta('history$') || tr.getMeta('addToHistory') === false)) return null;

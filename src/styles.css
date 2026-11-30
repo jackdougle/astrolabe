@@ -521,6 +521,9 @@ html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--
 .rich-title { position: relative; z-index: 3; width: fit-content; min-width: 1ch; max-width: 100%; margin: 0 0 0.6em auto; outline: 0; font: italic 500 calc((1.8em + 8pt) * var(--fit, 1))/1.25 "IBM Plex Mono", var(--mono); letter-spacing: 0; text-align: right; color: color-mix(in srgb, color-mix(in srgb, var(--accent) 53%, #000) 41%, transparent); transform: skewX(-7deg); transform-origin: 100% 100%; caret-color: var(--accent); white-space: nowrap; overflow: clip; overflow-clip-margin: 0.3em; text-overflow: ellipsis; }
 /* The title's colour follows the theme: on a dark one its accent, darkened; on a light one a light grey with a little of the accent in it. */
 html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in srgb, var(--accent) 20%, var(--faint)) 55%, transparent); }
+/* Where a change's Accept / Reject sit over it (richMarkdown.ts underTitle), the name is faint and behind the note, so the buttons take the click. */
+.rich-title { transition: opacity 0.2s ease; }
+.rich-title.under-buttons { opacity: 0.18; z-index: 0; pointer-events: none; }
 .rich-title:empty::before { content: "Untitled"; color: color-mix(in srgb, var(--faint) 28%, transparent); }
 /* With the traces on, an empty title shows their mark in its place instead (titleWires.ts): the zero-width space keeps its line. */
 .rich-head.has-wires .rich-title:empty::before { content: "\200b"; }
@@ -641,7 +644,8 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .rich .fn-def { display: flex; gap: 0.5em; margin: 0 0 0.45em; border-radius: 3px; font-size: calc(14px * var(--notes-size, 1) - 1pt); }
 .rich .fn-def.fn-first { position: relative; margin-top: 2.4em; }
 .rich .fn-def.fn-first::before { content: ""; position: absolute; left: 0; right: 0; top: -1.1em; height: 1px; background: var(--line); }
-.rich .fn-num { flex: none; min-width: 1.5em; color: var(--dim); user-select: none; }
+.rich .fn-num { flex: none; min-width: 1.5em; color: var(--dim); user-select: none; cursor: pointer; transition: color 0.2s ease; }
+.rich .fn-num:hover { color: var(--accent); }
 .rich .fn-body { flex: 1; min-width: 0; }
 .rich .fn-body > :last-child { margin-bottom: 0; }
 .fn-pop { position: fixed; z-index: 45; width: max-content; max-width: min(26rem, calc(100vw - 16px)); max-height: 40vh; overflow: auto; padding: 8px 12px; border-radius: 7px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.3); color: var(--text); font: 500 calc(14px * var(--notes-size, 1) - 1pt)/1.55 var(--notes, -apple-system, BlinkMacSystemFont, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: auto; animation: pop-in 0.15s ease; }

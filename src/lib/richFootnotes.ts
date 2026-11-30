@@ -81,6 +81,35 @@ export function footnoteNumbers(doc: PMNode) {
   return numbers;
 }
 
+/** The footnotes in the order of their numbers, as a Google Doc keeps them: the note's own footnote blocks change
+ *  places among themselves (each place stays where it is), and a caret in one goes with it. Null when in order. */
+export function sortFootnotes(state: EditorState) {
+  const slots: { pos: number; node: PMNode }[] = [];
+  state.doc.forEach((node, pos) => { if (node.type.name === DEF) slots.push({ pos, node }); });
+  if (slots.length < 2) return null;
+  const numbers = footnoteNumbers(state.doc);
+  const num = (n: PMNode) => numbers.get(same(n.attrs.label)) ?? Infinity;
+  const wanted = [...slots].sort((a, b) => num(a.node) - num(b.node));
+  if (wanted.every((w, i) => w === slots[i])) return null;
+  const tr = state.tr;
+  for (let i = slots.length - 1; i >= 0; i--) {
+    if (wanted[i] !== slots[i]) tr.replaceWith(slots[i].pos, slots[i].pos + slots[i].node.nodeSize, wanted[i].node);
+  }
+  const starts: number[] = [];
+  tr.doc.forEach((node, pos) => { if (node.type.name === DEF) starts.push(pos); });
+  const follow = (pos: number) => {
+    const k = slots.findIndex((s) => pos > s.pos && pos < s.pos + s.node.nodeSize);
+    return k < 0 ? null : starts[wanted.indexOf(slots[k])] + (pos - slots[k].pos);
+  };
+  const { head, anchor } = state.selection;
+  const to = follow(head);
+  if (to !== null && starts.length === slots.length) {
+    const from = follow(anchor);
+    try { tr.setSelection(TextSelection.create(tr.doc, from ?? to, to)); } catch { /* left where the steps put it */ }
+  }
+  return tr;
+}
+
 function findDefinition(doc: PMNode, label: string) {
   let found: { pos: number; node: PMNode } | null = null;
   doc.descendants((node, pos) => { if (!found && node.type.name === DEF && same(node.attrs.label) === same(label)) found = { pos, node }; return !found; });
@@ -248,6 +277,12 @@ const key = new PluginKey<DecorationSet>('astrolabe-footnotes');
 const footnotePlugin = $prose(() => {
   let pop: ReturnType<typeof popup> | null = null;
   const refAt = (event: Event) => (event.target as HTMLElement).closest?.<HTMLElement>('sup.fn-ref') ?? null;
+  const numAt = (event: Event) => (event.target as HTMLElement).closest?.<HTMLElement>('.fn-num') ?? null;
+  const flash = (dom: HTMLElement) => {
+    dom.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    dom.animate([{ background: 'color-mix(in srgb, var(--accent) 22%, transparent)' }, { background: 'transparent' }], { duration: 1400, easing: 'ease-in' });
+  };
+  let back = { label: '', next: 0 }; // a footnote referred to more than once: each press on its number goes to the next place
   return new Plugin<DecorationSet>({
     key,
     state: { init: (_c, state) => decorate(state.doc), apply: (tr, set) => (tr.docChanged ? decorate(tr.doc) : set) },
@@ -259,16 +294,28 @@ const footnotePlugin = $prose(() => {
         mouseout: (_view, event) => { if (refAt(event)) pop?.later(); return false; },
         // A press on a number goes to its footnote, and leaves the caret where it was.
         mousedown: (view, event) => {
+          // A press on a footnote's own number goes back up to where the text refers to it.
+          const num = numAt(event);
+          if (num && event.button === 0 && !event.shiftKey) {
+            const label = same(num.closest<HTMLElement>('.fn-def')?.dataset.label ?? '');
+            const places: number[] = [];
+            view.state.doc.descendants((node, pos) => { if (node.type.name === DEF) return false; if (node.type.name === REF && same(node.attrs.label) === label) places.push(pos); return true; });
+            view.state.doc.descendants((node, pos) => { if (node.type.name === REF && same(node.attrs.label) === label && !places.includes(pos)) places.push(pos); return true; });
+            if (!places.length) return false;
+            event.preventDefault();
+            if (back.label !== label) back = { label, next: 0 };
+            const dom = view.nodeDOM(places[back.next % places.length]) as HTMLElement | null;
+            back.next += 1;
+            if (dom) flash(dom);
+            return true;
+          }
           const ref = refAt(event);
           if (!ref || event.button !== 0 || event.shiftKey) return false;
           event.preventDefault();
           pop?.shut();
           const found = findDefinition(view.state.doc, ref.dataset.label ?? '');
           const dom = found ? (view.nodeDOM(found.pos) as HTMLElement | null) : null;
-          if (dom) {
-            dom.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            dom.animate([{ background: 'color-mix(in srgb, var(--accent) 22%, transparent)' }, { background: 'transparent' }], { duration: 1400, easing: 'ease-in' });
-          }
+          if (dom) flash(dom);
           return true;
         },
       },
@@ -279,6 +326,8 @@ const footnotePlugin = $prose(() => {
       if (trs.some((tr) => isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false)) return null;
       const linked = linkedDeletes(trs, old, state);
       if (linked) return linked;
+      const sorted = trs.some((tr) => tr.docChanged) ? sortFootnotes(state) : null;
+      if (sorted) return sorted;
       const refType = state.schema.nodes[REF];
       const defType = state.schema.nodes[DEF];
       const moved = !state.selection.eq(old.selection);

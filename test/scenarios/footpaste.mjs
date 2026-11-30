@@ -40,12 +40,12 @@ export default async function ({ page, shot, work }) {
   await page.click('.rich p:text-is("Filler paragraph 1.")'); await at(250); await page.keyboard.press('Meta+ArrowRight');
   await page.keyboard.press('Alt+Meta+f'); await at(300); await page.keyboard.type('Fourth note.'); await at(700);
   let t = await text();
-  ok('⌥⌘F (rendered): a number at the caret, the footnote at the end, caret in it', t.includes('Filler paragraph 1.[^4]') && /\[\^4\]: Fourth note\.\n$/.test(t) && await page.$$eval('.rich .fn-def', (e) => e.length) === 4, JSON.stringify(t.slice(0, 160) + ' … ' + t.slice(-60)));
+  ok('⌥⌘F (rendered): a number at the caret, its footnote in number order (before the unreferenced [^3]), caret in it', t.includes('Filler paragraph 1.[^4]') && /\[\^4\]: Fourth note\.\n\n\[\^3\]: Third one\n$/.test(t) && await page.$$eval('.rich .fn-def', (e) => e.length) === 4, JSON.stringify(t.slice(0, 160) + ' … ' + t.slice(-60)));
   await page.evaluate((f) => { const s = window.__store.getState(); const p = Object.values(s.panes).find((x) => x.kind === 'editor'); s.toggleRendered(p.id, f); }, file); await at(700);
   await page.click('.editor-host .view-line >> nth=0'); await page.keyboard.press('End');
   await page.keyboard.press('Alt+Meta+f'); await at(300); await page.keyboard.type('Fifth.'); await at(300);
   t = await text();
-  ok('⌥⌘F (raw): the same', t.startsWith('# Notes[^5]') && /\[\^4\]: Fourth note\.\n\n\[\^5\]: Fifth\.\n$/.test(t) && !(await page.$('.findbar, .find-widget.visible')), JSON.stringify(t.slice(-80)));
+  ok('⌥⌘F (raw): the same', t.startsWith('# Notes[^5]') && /\[\^4\]: Fourth note\.\n\n\[\^3\]: Third one\n\n\[\^5\]: Fifth\.\n$/.test(t) && !(await page.$('.findbar, .find-widget.visible')), JSON.stringify(t.slice(-80)));
   await page.keyboard.press('Meta+s'); await at(300);
   await page.evaluate((f) => { const s = window.__store.getState(); const p = Object.values(s.panes).find((x) => x.kind === 'editor'); s.toggleRendered(p.id, f); }, file); await at(700);
 
