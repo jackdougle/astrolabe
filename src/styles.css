@@ -606,7 +606,8 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .rich li > ul, .rich li > ol { margin: 0.2em 0 0; }
 .rich u { --underlined-ink: var(--underline-color); color: var(--underlined-ink, inherit); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .rich a { color: var(--underlined-ink, var(--link-color, var(--info))); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
-.rich code { font: 0.88em var(--mono); padding: 0.1em 0.35em; border-radius: 4px; background: var(--surface); }
+/* Inline code: the mono face at medium weight, the same size as the words around it. */
+.rich code { font: 500 1em var(--mono); padding: 0.1em 0.35em; border-radius: 4px; background: var(--surface); }
 /* Nothing in a note scrolls sideways: code wraps, a wide table's cells wrap, and a long address breaks. */
 .markdown .rich, .markdown .rich :is(p, li, th, td, a, code) { overflow-wrap: anywhere; }
 .rich pre { padding: 12px 14px; border-radius: 7px; background: var(--bg-deep); border: 1px solid var(--line); overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -795,7 +796,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .link-box :is(.link-edit, .link-remove) { width: 24px; justify-content: center; }
 .link-box:has(.link-row) { flex-direction: column; align-items: stretch; gap: 1px; }
 .link-box .link-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.link-box .link-head { height: auto; min-height: 26px; padding: 3px 7px 2px; gap: 8px; color: var(--text); font: 500 12.5px/1.35 var(--notes, -apple-system, BlinkMacSystemFont, sans-serif); text-align: left; }
+.link-box .link-head { height: auto; min-height: 26px; padding: 3px 7px 2px; gap: 8px; color: var(--text); font: 500 12px/1.35 var(--mono); text-align: left; }
 .link-box .link-head[hidden] { display: none; }
 .link-box .link-head img { flex: none; width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
 .link-box .link-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -37,8 +37,10 @@ function collapseMd(node: Md) {
 }
 const remarkCollapse = $remark('remarkCollapseLinks', () => () => (tree: unknown) => { collapseMd(tree as Md); });
 
-/** ProseMirror offsets and string offsets agree even if the address has marks, or there are inline atoms. */
-function found(block: PMNode, start: number, state: EditorState) {
+/** ProseMirror offsets and string offsets agree even if the address has marks, or there are inline atoms.
+ *  A link the caret (or a selection) is still inside is left as typed until it moves away: an address being typed
+ *  (google.co on the way to google.com) is not linked half-finished. `away` ignores the caret (the note lost focus). */
+function found(block: PMNode, start: number, state: EditorState, away = false) {
   const out: { from: number; to: number; label: Fragment }[] = [];
   const link = state.schema.marks.link;
   if (!link || block.type.spec.code) return out;
@@ -50,6 +52,8 @@ function found(block: PMNode, start: number, state: EditorState) {
     const end = at + m[0].length;
     const href = webAddress(m[2]) ?? (/^(?:mailto:|file:\/\/|\.{1,2}\/|\/(?!\/)|#)/i.test(m[2]) ? m[2] : null);
     if (!href || !m[1].trim()) continue;
+    const { from: selFrom, to: selTo } = state.selection;
+    if (!away && selTo > start + at && selFrom < start + end) continue;
     // A generated closer is provisional while the caret is inside its pair. For instance, don't collapse
     // google.co while the user is still typing google.com, or a label before they finish typing its words.
     if (hasAutoCloser(state, start + labelEnd, ']') || hasAutoCloser(state, start + end - 1, ')')) continue;
@@ -70,30 +74,53 @@ function found(block: PMNode, start: number, state: EditorState) {
   return out;
 }
 
+/** `tr` collapsing `hits` (in document order). */
+function collapse(state: EditorState, hits: ReturnType<typeof found>) {
+  const tr = state.tr;
+  const head = state.selection.head;
+  for (const hit of [...hits].reverse()) tr.replaceWith(hit.from, hit.to, hit.label);
+  if (hits.some((hit) => head > hit.from && head <= hit.to)) tr.removeStoredMark(state.schema.marks.link);
+  return tr;
+}
+
 const collapseEdited = $prose(() => new Plugin({
   appendTransaction(trs, old, state) {
     if (trs.some(isHistoryTransaction)) return null;
     const { doc } = state;
     const hits: ReturnType<typeof found> = [];
+    const seen = new Set<number>();
+    const look = (node: PMNode, pos: number) => { if (seen.has(pos)) return; seen.add(pos); hits.push(...found(node, pos + 1, state)); };
     const from = old.doc.content.findDiffStart(doc.content);
     if (from !== null) {
       const to = Math.max(from, old.doc.content.findDiffEnd(doc.content)?.b ?? from);
       doc.nodesBetween(Math.max(0, from - 1), Math.min(to + 1, doc.content.size), (node, pos) => {
         if (!node.isTextblock) return true;
-        hits.push(...found(node, pos + 1, state));
+        look(node, pos);
         return false;
       });
-    } else if (!state.selection.eq(old.selection) && (hasAutoCloser(old, undefined, ')') || hasAutoCloser(old, undefined, ']'))) {
-      // Stepping over an auto-closer, or moving out of its pair, only changes the selection.
-      const { $head } = old.selection;
-      if ($head.parent.isTextblock) hits.push(...found($head.parent, $head.start(), state));
+    }
+    // The line the caret has just left (or moved along): a link it was in is finished now.
+    if (!state.selection.eq(old.selection)) {
+      let was = old.selection.head;
+      for (const tr of trs) was = tr.mapping.map(was);
+      const $was = doc.resolve(Math.min(was, doc.content.size));
+      if ($was.parent.isTextblock) look($was.parent, $was.before());
     }
     if (!hits.length) return null;
-    const tr = state.tr;
-    const head = state.selection.head;
-    for (const hit of hits.reverse()) tr.replaceWith(hit.from, hit.to, hit.label);
-    if (hits.some((hit) => head > hit.from && head <= hit.to)) tr.removeStoredMark(state.schema.marks.link);
-    return tr;
+    hits.sort((a, b) => a.from - b.from);
+    return collapse(state, hits);
+  },
+  props: {
+    handleDOMEvents: {
+      // Clicking out of the note altogether finishes the link the caret was in too.
+      blur(view) {
+        const { $head } = view.state.selection;
+        if (!view.editable || !$head.parent.isTextblock || !$head.depth) return false;
+        const hits = found($head.parent, $head.start(), view.state, true);
+        if (hits.length) view.dispatch(collapse(view.state, hits));
+        return false;
+      },
+    },
   },
 }));
 
