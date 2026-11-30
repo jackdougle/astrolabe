@@ -145,35 +145,51 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
 }
 /* The tab whose window is showing below is cut like a folder's tab: it runs down through the row's bottom line and takes
    the ground of the terminal or editor under it, so the two read as one piece. The front terminal tab over the
-   terminals, and over each editor the file it shows. The one with the keyboard has the brighter outline. */
+   terminals, and over each editor the file it shows. The one with the keyboard has the brighter outline.
+   Every tab sits on the row's floor, raised to the middle by its bottom margin, so becoming the folder (or ceasing to
+   be one) is the same top edge with the foot growing down or drawing back up: height, margin, corners, ground and
+   the two curves at the foot all glide together. */
 .tab-row, .file-row { align-self: stretch; }
-.tab-group.is-front, .toptab.filetab:is(.is-active, .is-shown) {
-  align-self: flex-end; height: calc(var(--bar) - 6px); margin-bottom: -1px;
+.tab-group, .toptab.filetab {
+  --tab-top: calc((var(--bar) - 27px) / 2);
+  align-self: flex-end; height: 26px; margin-bottom: var(--tab-top);
+  transition: height var(--fold) var(--ease-out), margin-bottom var(--fold) var(--ease-out), border-radius var(--fold) var(--ease-out),
+    background-color var(--fold) ease, border-color var(--fold) ease, box-shadow 0.2s ease;
+  --fold: 0.26s;
+}
+/* (A tab picked up to drag is a plain tab again while it is carried.) */
+.tab-group.is-front:not(.is-dragging), .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging) {
+  height: calc(var(--bar) - var(--tab-top)); margin-bottom: -1px;
   border-radius: 7px 7px 0 0; border-bottom-color: transparent !important;
   --tab-outline: var(--line);
 }
 .tab-group.is-front:has(> .toptab.is-active), .toptab.filetab.is-active { --tab-outline: color-mix(in srgb, var(--line), var(--text) 30%); }
 /* The terminals' ground is the window's own tint; the editors' is solid. */
-.tab-group.is-front { --fold-bg: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
-.toptab.filetab:is(.is-active, .is-shown) { --fold-bg: var(--editor-bg); }
+.tab-group { --fold-bg: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
+.toptab.filetab { --fold-bg: var(--editor-bg); }
 .tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover,
 .toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover { background: var(--fold-bg); }
 /* At its foot the folder's sides curve out into the row's bottom line, the top corners' rounding turned inside out.
    Each curve is a small square beside the tab: a ring of the outline's colour around its outer corner, and the
-   tab's ground beyond it, which also covers the last of the tab's straight side. */
-.tab-group.is-front { overflow: visible; }
-.tab-group.is-front::before, .tab-group.is-front::after, .toptab.filetab:is(.is-active, .is-shown)::before, .toptab.filetab:is(.is-active, .is-shown)::after {
+   tab's ground beyond it, which also covers the last of the tab's straight side. Nothing on a tab clips, so the
+   curves can sit outside it; a block's end pieces round their own corners instead. */
+.tab-group, .toptab.filetab { overflow: visible; }
+.tab-group > :first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.tab-group > :last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.tab-group::before, .tab-group::after, .toptab.filetab::before, .toptab.filetab::after {
   content: ""; position: absolute; bottom: -1px; width: 8px; height: 8px; pointer-events: none;
+  opacity: 0; transition: opacity var(--fold) ease;
 }
-.tab-group.is-front::before, .toptab.filetab:is(.is-active, .is-shown)::before {
+.tab-group.is-front:not(.is-dragging)::before, .tab-group.is-front:not(.is-dragging)::after,
+.toptab.filetab:is(.is-active, .is-shown):not(.is-dragging)::before, .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging)::after { opacity: 1; }
+.tab-group::before, .toptab.filetab::before {
   left: -8px; background: radial-gradient(circle at 0 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
 }
-.tab-group.is-front::after, .toptab.filetab:is(.is-active, .is-shown)::after {
+.tab-group::after, .toptab.filetab::after {
   right: -8px; background: radial-gradient(circle at 100% 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
 }
 /* Inside the folder, a split tab's segments are told apart by their words alone. */
-.tab-group.is-front > :is(.toptab, .tab-num) { background: transparent !important; }
-.tab-group, .toptab.filetab { transition: height var(--enter) var(--ease-out), background-color 0.2s ease, border-color 0.2s ease; }
+.tab-group.is-front > :is(.toptab, .tab-num) { background-color: transparent !important; }
 /* A temporary tab (a file opened to look at, which the next file opened takes the place of) has its name slanted. */
 .toptab.filetab.is-temp .filetab-name { font-style: italic; }
 .tab-file { flex: none; display: grid; place-items: center; width: 9px; margin: 0 -1px; color: var(--faint); }
