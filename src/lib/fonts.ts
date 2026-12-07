@@ -2,7 +2,39 @@ import { api } from './api';
 
 export interface FontInfo { family: string; category: string }
 let catalogue: Promise<FontInfo[]> | null = null;
-export function googleFonts() { return (catalogue ??= api.fonts.list()); }
+export function googleFonts() { return (catalogue ??= api.fonts.list().then(trimFonts)); }
+
+// The full Google Fonts catalogue is about 2,000 families, a quarter of them another family's variant under its own
+// name: "Roboto Condensed", "Playfair Display SC", "Noto Sans Bengali", "Rubik Beastly", "Kalnia Glaze". A family
+// whose name is another family's plus more words is left out, unless what follows is a different kind of face (Mono,
+// Sans, Serif, Slab, Display, Text, Code), as in "Roboto Mono" or "IBM Plex Serif". Barcodes and icon sets go too.
+const DISTINCT = new Set(['Mono', 'Sans', 'Serif', 'Slab', 'Display', 'Text', 'Code', 'Coding', 'Garamond', 'Next']);
+const UNUSABLE = /Barcode|Material Icons|Material Symbols|Emoji|Linefont|Redacted|^Flow (Block|Circular|Rounded)$|^Wavefont$|\bIcons\b/;
+function trimFonts(list: FontInfo[]): FontInfo[] {
+  const names = new Set(list.map((f) => f.family));
+  return list.filter((f) => {
+    if (BUNDLED[f.family]) return true;
+    if (UNUSABLE.test(f.family)) return false;
+    const words = f.family.split(' ');
+    for (let i = words.length - 1; i > 0; i--) if (names.has(words.slice(0, i).join(' '))) return DISTINCT.has(words[i]);
+    return true;
+  });
+}
+
+/** Which font picker: notes text, note headings, or the terminal and code. */
+export type FontSlot = 'notes' | 'headings' | 'code';
+const RECENT_KEY = 'astrolabe.recentFonts';
+/** The fonts last chosen for a picker, latest first ('' is the built-in one). */
+export function recentFonts(slot: FontSlot): string[] {
+  try { const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}'); return Array.isArray(all[slot]) ? all[slot].filter((f: unknown) => typeof f === 'string') : []; } catch { return []; }
+}
+export function noteRecentFont(slot: FontSlot, family: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '{}');
+    all[slot] = [family, ...recentFonts(slot).filter((f) => f !== family)].slice(0, 5);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(all));
+  } catch { /* nothing kept */ }
+}
 
 /** Families that ship with the app, by the name the catalogue knows them under, and the bundled face each one is drawn in.
  *  These work offline and are never fetched. */

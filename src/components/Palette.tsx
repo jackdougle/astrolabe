@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, basename } from '../lib/api';
 import { bindingConflict, commandKeys, commands, defaultBindingConflict, formatKeys, handleShortcut, hotkeys, keyOf, setCommandKeys, shortcutLabel } from '../lib/commands';
-import { applyHeadingFont, applyNotesFont, BUNDLED, faceOf, FontInfo, googleFonts, loadGoogleFont, SYSTEM } from '../lib/fonts';
+import { applyHeadingFont, applyNotesFont, BUNDLED, faceOf, FontInfo, googleFonts, loadGoogleFont, noteRecentFont, recentFonts, SYSTEM } from '../lib/fonts';
 import { fuzzyFilter } from '../lib/fuzzy';
 import { history, MONO, setMonacoTheme } from '../lib/monaco';
 import { bus, focusPane } from '../lib/panes';
@@ -9,7 +9,7 @@ import { activeTermPane, chosenOutputWeight, DEFAULT_SETTINGS, focusedId, isMark
 import { Icon } from './Icons';
 import { applyTheme, getTheme, THEMES, type Theme } from '../lib/themes';
 
-interface Row { theme?: Theme; size?: FontSizeKey; key: string; label: string; detail?: string; hint?: string; positions?: number[]; /** `side`: chosen with ⌘ held. */ run: (side?: boolean) => void; preview?: () => void; /** CSS font stack the label is drawn in. */ face?: string; /** Google Fonts family to fetch once the row is on screen. */ load?: string }
+interface Row { /** The last of the recently used fonts: a line under it. */ rule?: boolean; theme?: Theme; size?: FontSizeKey; key: string; label: string; detail?: string; hint?: string; positions?: number[]; /** `side`: chosen with ⌘ held. */ run: (side?: boolean) => void; preview?: () => void; /** CSS font stack the label is drawn in. */ face?: string; /** Google Fonts family to fetch once the row is on screen. */ load?: string }
 const LITERATA_FACE = '"Literata Variable", Georgia, serif';
 
 const PLACEHOLDER: Record<PaletteMode, string> = {
@@ -35,6 +35,8 @@ const PARENT: Partial<Record<PaletteMode, PaletteMode>> = {
 
 type Choice = Omit<Row, 'positions'>;
 const SCROLL_STEPS = [1, 1.5, 2, 2.5, 3, 4];
+/** Rows a long list (files, fonts, commands, history) shows at first, and adds each time it is scrolled to the end. */
+const PAGE = 100;
 const WEIGHTS: Record<number, string> = { 400: 'Regular', 500: 'Medium', 600: 'Semibold' };
 type FontSizeKey = 'fontSize' | 'notesSize' | 'headingSize' | 'sidebarSize';
 const px = (value: number) => Number(value.toFixed(2));
@@ -54,6 +56,8 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   const [mode, setMode] = useState<PaletteMode>(initial);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  // How many rows a long list shows: the first PAGE at once, and PAGE more each time it is scrolled to the bottom.
+  const [limit, setLimit] = useState(PAGE);
   const [files, setFiles] = useState<string[] | null>(null);
   const [fonts, setFonts] = useState<FontInfo[] | null>(null);
   // Bumped whenever a preview is cancelled or chosen, so a font still loading cannot land after that.
@@ -92,7 +96,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     const patch: Partial<Settings> = { [key]: !useStore.getState().settings[key] };
     useStore.getState().updateSettings(patch);
   };
-  const choose = (items: Choice[]): Row[] => fuzzyFilter(query, items, (c) => c.label, 60).map((h) => ({ ...h.item, positions: h.positions }));
+  const choose = (items: Choice[]): Row[] => fuzzyFilter(query, items, (c) => c.label, limit).map((h) => ({ ...h.item, positions: h.positions }));
 
   useEffect(() => { inputRef.current?.focus(); }, [mode]); // also after a row has taken you to another list, so typing searches it
   useEffect(() => {
@@ -183,7 +187,12 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
           allSessions().forEach((s) => s.applyAppearance());
         });
       };
-      return fuzzyFilter(query, pool, (f) => f.family || 'Default', 70).map((h) => ({
+      // With nothing typed, the fonts used last come first, with a line under them.
+      const slot = code ? 'code' : headings ? 'headings' : 'notes';
+      const recent = query.trim() ? [] : [...new Set([...recentFonts(slot), current])].filter((f) => pool.some((p) => p.family === f)).slice(0, 5);
+      const ordered = recent.length ? [...recent.map((f) => pool.find((p) => p.family === f)!), ...pool.filter((p) => !recent.includes(p.family))] : pool;
+      return fuzzyFilter(query, ordered, (f) => f.family || 'Default', limit).map((h, i) => ({
+        rule: i === recent.length - 1 && i < ordered.length - 1,
         key: h.item.family || 'default', label: h.item.family || 'Default', positions: h.item.family ? h.positions : [],
         face: h.item.family ? `"${faceOf(h.item.family)}", ${code ? MONO : SYSTEM}` : builtIn,
         load: h.item.family || undefined,
@@ -194,6 +203,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
           const s = useStore.getState();
           previewSeq.current++;
           committed.current = true;
+          noteRecentFont(slot, family);
           if (code) s.updateSettings({ fontFamily: family });
           else { apply(family); s.updateSettings(headings ? { headingFont: family } : { notesFont: family }); }
           s.showToast(family ? `Using ${family}` : 'Using the built-in font');
@@ -206,14 +216,14 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
       }));
     }
     if (mode === 'keys') {
-      return fuzzyFilter(query, hotkeys(), (k) => k.title, 200).map((h, i) => ({
+      return fuzzyFilter(query, hotkeys(), (k) => k.title, limit).map((h, i) => ({
         key: h.item.id ?? `key${i}:${h.item.title}`, label: h.item.title, positions: h.positions, hint: h.item.keys,
         run: () => { if (h.item.id) { setBindingError(''); setEditing(h.item.id); } },
       }));
     }
     if (mode === 'commands') {
       const usable = commands.filter((c) => !/^tab\.\d$/.test(c.id) && (!c.when || c.when()));
-      return fuzzyFilter(query, usable, (c) => c.title, 60).map((h) => ({
+      return fuzzyFilter(query, usable, (c) => c.title, limit).map((h) => ({
         key: h.item.id, label: h.item.title, positions: h.positions, hint: commandKeys(h.item).slice(0, 1).map(formatKeys)[0],
         run: () => { close(false); h.item.run(); if (!useStore.getState().palette) { const id = focusedId(); if (id && !['sidebar.search'].includes(h.item.id)) focusPane(id); } },
       }));
@@ -235,7 +245,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
       };
       // The list arrives last edited first, and that order is kept: with nothing typed, and for every file whose name
       // holds each typed word. Looser matches (letters spread through the path) follow, best match first.
-      const LIMIT = 60;
+      const LIMIT = limit;
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);
       if (!words.length) return pool.slice(0, LIMIT).map((f) => row(f, []));
       const named: Row[] = [];
@@ -257,15 +267,15 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     }
     if (mode === 'history') {
       const recent = [...history].reverse();
-      return fuzzyFilter(query, recent, (c) => c, 80).map((h, i) => ({
+      return fuzzyFilter(query, recent, (c) => c, limit).map((h, i) => ({
         key: `${i}:${h.item}`, label: h.item.split('\n')[0], positions: h.positions,
         run: () => { const pane = activeTermPane(); close(); if (pane) bus.emit('input.set', { pane: pane.id, text: h.item }); },
       }));
     }
     return [];
-  }, [mode, query, files, fonts, root, settings]);
+  }, [mode, query, files, fonts, root, settings, limit]);
 
-  useEffect(() => { setIndex(0); }, [query, mode]);
+  useEffect(() => { setIndex(0); setLimit(PAGE); }, [query, mode]);
   // Keyed on the highlighted row, not the row list: a preview changes settings, which rebuilds the list.
   const activeKey = rows[index]?.key;
   useEffect(() => {
@@ -325,7 +335,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     const t = r.theme;
     const inUse = t?.id === settings.theme;
     return (
-      <div key={r.key} data-font={r.load} className={`palette-row${i === index ? ' is-selected' : ''}${mode === 'history' ? ' is-mono' : ''}${t ? ' is-theme-row' : ''}${inUse ? ' is-in-use' : ''}`}
+      <div key={r.key} data-font={r.load} className={`palette-row${i === index ? ' is-selected' : ''}${mode === 'history' ? ' is-mono' : ''}${t ? ' is-theme-row' : ''}${inUse ? ' is-in-use' : ''}${r.rule ? ' has-rule' : ''}`}
         style={t ? { background: t.bg, color: t.text, '--tile-line': t.line } as React.CSSProperties : undefined}
         aria-label={inUse ? `${r.label}, in use` : undefined}
         onMouseMove={() => i !== index && setIndex(i)} onClick={(e) => r.run(e.metaKey)}>
@@ -374,7 +384,10 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
             <button onClick={() => { setRecording(undefined); setEditing(undefined); inputRef.current?.focus(); }}>Done</button>
           </div>
           {bindingError && <div className="shortcut-error" role="alert">{bindingError}</div>}
-        </div> : <div className={`palette-list${mode === 'settings' ? ' is-settings' : ''}${mode === 'appearance' ? ' is-appearance' : ''}`} ref={listRef} onMouseDown={(e) => {
+        </div> : <div className={`palette-list${mode === 'settings' ? ' is-settings' : ''}${mode === 'appearance' ? ' is-appearance' : ''}`} ref={listRef} onScroll={(e) => {
+          const el = e.currentTarget;
+          if (rows.length >= limit && el.scrollTop + el.clientHeight >= el.scrollHeight - 160) setLimit((n) => (rows.length >= n ? n + PAGE : n));
+        }} onMouseDown={(e) => {
           if ((e.target as Element).closest('.font-size-control')) return;
           e.preventDefault();
           if (document.activeElement?.closest('.font-size-control')) inputRef.current?.focus();

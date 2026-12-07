@@ -426,22 +426,77 @@ function dragTab(e: React.MouseEvent<HTMLElement>, opts: DragOpts) {
   window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); window.addEventListener('keydown', key, true);
 }
 
+// ---------- a crowded row, a section at a time ----------
+// Rather than squeezing every tab down to a sliver, a row that cannot fit its tabs at a readable width shows as many as
+// fit, then a "…" tab: clicking it moves on to the next section of tabs (and from the last back to the first). The
+// section holding the tab in front comes up whenever that tab changes.
+
+/** The narrowest a tab may get before the row is shown a section at a time, in px. */
+const TERM_TAB_MIN = 120;
+const FILE_TAB_MIN = 110;
+/** The "…" tab's width, in px, with the gap before it. */
+const MORE_W = 34;
+
+/** Which of a row's `count` tabs to show: [start, end), whether the "…" tab is needed, and what clicking it does. */
+function usePages(ref: React.RefObject<HTMLElement | null>, count: number, front: number, min: number, gap: number) {
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const row = ref.current;
+    const zone = row?.closest<HTMLElement>('.zone');
+    if (!row || !zone) return;
+    // The zone's width, less its padding, what else it holds (the + button) and the gaps; split evenly when an editor
+    // below another shares the stretch.
+    const measure = () => {
+      const cs = getComputedStyle(zone);
+      const kids = [...zone.children] as HTMLElement[];
+      const rows = kids.filter((k) => k.matches('.tab-row, .file-row'));
+      const other = kids.filter((k) => !rows.includes(k)).reduce((w, k) => w + k.offsetWidth, 0);
+      const zgap = parseFloat(cs.columnGap) || 0;
+      const inner = zone.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - other - zgap * Math.max(0, kids.length - 1);
+      const mine = (inner - 14 * Math.max(0, rows.length - 1)) / Math.max(1, rows.length);
+      setRoom((r) => (Math.abs(r - mine) < 1 ? r : mine));
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(zone);
+    return () => sizes.disconnect();
+  }, [ref]);
+  const fits = Math.max(1, Math.floor((room + gap) / (min + gap)));
+  const per = count <= fits ? count : Math.max(1, Math.floor((room - MORE_W) / (min + gap)));
+  const pages = Math.max(1, Math.ceil(count / Math.max(1, per)));
+  const [page, setPage] = useState(0);
+  // The tab in front decides the section whenever it, or how many fit, changes.
+  useLayoutEffect(() => { if (front >= 0 && per > 0) setPage(Math.floor(front / per)); }, [front, per]);
+  const at = Math.min(page, pages - 1);
+  return { start: at * per, end: Math.min(count, (at + 1) * per), more: pages > 1, next: () => setPage((at + 1) % pages), shown: `${at + 1} of ${pages}` };
+}
+
+/** The "…" tab at the end of a crowded row. */
+function MoreTab({ next, label }: { next: () => void; label: string }) {
+  return <button className="tab-more" {...tip(`More tabs (${label})`)} onMouseDown={(e) => { if (e.button === 0) { e.preventDefault(); e.stopPropagation(); next(); } }}>…</button>;
+}
+
 /** The terminal tabs, each one block, and the button for a new one. */
 function TabRow({ tabs, panes, leaving, activeTab, focused, onScreen }: { tabs: Tab[]; panes: Record<string, Pane>; leaving: Record<string, unknown>; activeTab: string; /** The terminals have the keyboard. */ focused: boolean; onScreen: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useFlip(ref);
   let n = 0;
+  // A hidden terminal has no segment (one still fading out keeps its own until it has), and a tab with every
+  // terminal hidden is out of the row until one is brought back.
+  const blocks = tabs.flatMap((t) => {
+    const ids = leaves(t.root).filter((id) => !!leaving[id] || !isOff(panes[id]));
+    if (!ids.length) return [];
+    const live = !leaving[t.id] && ids.some((id) => !leaving[id]);
+    return [{ t, ids, n: live ? n++ : -1 }];
+  });
+  const pg = usePages(ref, blocks.length, blocks.findIndex((b) => b.t.id === activeTab), TERM_TAB_MIN, 7);
   return (
     <>
       <div className="tab-row" ref={ref}>
-        {tabs.map((t) => {
-          // A hidden terminal has no segment (one still fading out keeps its own until it has), and a tab with every
-          // terminal hidden is out of the row until one is brought back.
-          const ids = leaves(t.root).filter((id) => !!leaving[id] || !isOff(panes[id]));
-          if (!ids.length) return null;
-          const live = !leaving[t.id] && ids.some((id) => !leaving[id]);
-          return <TabBlock key={t.id} tab={t} ids={ids} panes={panes} leaving={leaving} n={live ? n++ : -1} front={t.id === activeTab} focused={focused} onScreen={onScreen} />;
-        })}
+        {blocks.slice(pg.start, pg.end).map(({ t, ids, n }) => (
+          <TabBlock key={t.id} tab={t} ids={ids} panes={panes} leaving={leaving} n={n} front={t.id === activeTab} focused={focused} onScreen={onScreen} />
+        ))}
+        {pg.more && <MoreTab next={pg.next} label={pg.shown} />}
       </div>
       <button className="top-btn" {...tip('New terminal tab', 'tab.new')} onClick={() => runCommand('tab.new')}><Icon name="plus" size={14} /></button>
     </>
@@ -559,14 +614,16 @@ function TermSeg(props: SegProps & { pane: TermPane; finished: 'ok' | 'failed' |
 function FileRow({ pane, leaving, dirty, files, focused, onScreen }: { pane: EditorPaneState; leaving: Record<string, unknown>; dirty: Record<string, boolean>; /** Every open file in the order ⌥⌘1–9 count them. */ files: { pane: string; path: string }[]; focused: boolean; onScreen: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useFlip(ref);
+  const pg = usePages(ref, pane.files.length, pane.files.findIndex((f) => f.path === pane.active), FILE_TAB_MIN, 2);
   return (
     <div className="file-row" ref={ref} data-pane={pane.id}>
-      {pane.files.map((f) => {
+      {pane.files.slice(pg.start, pg.end).map((f) => {
         const k = files.findIndex((x) => x.pane === pane.id && x.path === f.path);
         const up = pane.active === f.path;
         return <FileTab key={f.path} pane={pane.id} path={f.path} temp={!!f.temp} dirty={!!dirty[f.path]} hint={k >= 0 && k < 9 ? `⌥⌘${k + 1}` : undefined}
           active={focused && up} shown={onScreen && up && !focused} leaving={!!leaving[fileKey(pane.id, f.path)] || !!leaving[pane.id]} />;
       })}
+      {pg.more && <MoreTab next={pg.next} label={pg.shown} />}
     </div>
   );
 }

@@ -244,6 +244,8 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       padding: { top: 10, bottom: 24 }, lineNumbersMinChars: 3, lineDecorationsWidth: 12, glyphMargin: false,
       scrollbar: { verticalScrollbarSize: 10, horizontal: 'hidden', horizontalScrollbarSize: 0, useShadows: false },
       overviewRulerBorder: false, unicodeHighlight: { ambiguousCharacters: false },
+      // Selected text stays as it was: no grey dots for its spaces.
+      renderWhitespace: 'none',
     });
     editorRef.current = editor;
     editor.onKeyDown((e) => {

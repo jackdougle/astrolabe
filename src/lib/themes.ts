@@ -138,6 +138,8 @@ export function xtermTheme(t: Theme) {
     // the ground's own colour made transparent, so the terminal knows what its text has to stand out from (termContrast).
     background: t.dark ? '#00000000' : `${t.bg}00`, foreground: t.text, cursor: t.accent, cursorAccent: t.bg,
     selectionBackground: t.selection, selectionInactiveBackground: mix(t.selection, t.bg, 0.5),
+    // Selected text keeps the darkest ink on a light theme rather than being re-shaded against the highlight.
+    ...(t.dark ? {} : { selectionForeground: t.text }),
     black: t.dark ? t.surfaceHi : t.text, red: t.err, green: t.ok, yellow: yellowOf(t),
     blue: t.info, magenta: t.violet, cyan: t.cyan, white: t.dark ? t.text : t.dim,
     brightBlack: t.faint, brightRed: up(t.err), brightGreen: up(t.ok), brightYellow: up(yellowOf(t)),

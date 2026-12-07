@@ -39,6 +39,7 @@ The window has two areas side by side, the terminals and the editors, and they d
 - Terminal tabs combine. Drop a tab on the middle of another and its terminals join that tab, or right-click a tab and choose Combine with Current Tab. Right-click a terminal's segment for Move Terminal to Its Own Tab, or carry the terminal by its bar up to the row: onto a tab to join it, beside the tabs for a tab of its own.
 - Tabs move between windows. Drag a tab over another Astrolabe window and let go: on a terminal it lands against that terminal's nearest edge, on the row it becomes a tab, and a file opens in the editor under it. A window left empty closes.
 - ⌃⌘F lets the area you're in fill the window, and ⌃⌘S swaps the two sides.
+- A row with more tabs than fit at a readable width shows a section at a time and ends in a … tab: click it for the next section. The section with the tab in front comes up when that tab changes.
 
 ## Hiding terminals
 
@@ -129,7 +130,7 @@ A running copy watches the folder it was built from. When the source changes, a 
 
 ## Look
 
-The window is translucent over a blurred desktop, with a faint starfield behind the terminals. The default theme, Meridian, is blue on near-black, and "Change theme" in the palette has the others. The terminal, notes text and note headings can each use any Google Fonts family. What programs print in a terminal is drawn in medium weight; Settings, Fonts has regular and semibold (`outputWeight` in the settings file). Opening and closing things is animated briefly, and macOS's Reduce Motion turns that off.
+The window is translucent over a blurred desktop, with a faint starfield behind the terminals. The default theme, Meridian, is blue on near-black, and "Change theme" in the palette has the others. The terminal, notes text and note headings can each use any Google Fonts family. The pickers leave out families that are another's variant under its own name (Condensed, SC, other scripts, decorative spin-offs) and list the fonts you chose last at the top. Long palette lists show 100 rows and load 100 more each time you scroll to the end. What programs print in a terminal is drawn in medium weight; Settings, Fonts has regular and semibold (`outputWeight` in the settings file). Opening and closing things is animated briefly, and macOS's Reduce Motion turns that off.
 
 ## Testing
 
