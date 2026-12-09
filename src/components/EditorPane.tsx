@@ -17,6 +17,7 @@ import { drawWires, rgb } from '../lib/titleWires';
 import { localImageAddress } from '../lib/richImages';
 import { mountRich, RichHandle } from '../lib/richMarkdown';
 import { EditorPane as EditorPaneState, focusedId, isMarkdown, projectRoot, scrollSpeed, useStore } from '../lib/store';
+import { AskBox } from './AskBox';
 import { FindBar } from './FindBar';
 import { GraphView } from './GraphView';
 import { Icon } from './Icons';
@@ -427,6 +428,8 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
         target={rendered ? `note:${richUp}` : 'text'} make={rendered ? (richHandle.current ? (report) => richHandle.current!.finder(report) : null) : (report) => monacoFinder(editorRef.current!, report)}
         onClose={() => { setFinding(false); focusNow(); }} />}
       {file && !graph && !image && !error && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
+      {file && !graph && !image && !error && <AskBox editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} path={file.path} active={active}
+        toNote={() => { if (renderedRef.current && richHandle.current) richHandle.current.focus(); else editorRef.current?.focus(); }} />}
       {file && !graph && !image && !error && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
     </div>
   );

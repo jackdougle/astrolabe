@@ -434,8 +434,10 @@ function dragTab(e: React.MouseEvent<HTMLElement>, opts: DragOpts) {
 /** The narrowest a tab may get before the row is shown a section at a time, in px. */
 const TERM_TAB_MIN = 120;
 const FILE_TAB_MIN = 110;
-/** The "…" tab's width, in px, with the gap before it. */
-const MORE_W = 34;
+/** The "…" tab's width, in px, with the room before it (its own margin plus the row's gap). */
+const MORE_W = 44;
+/** The fewest tabs a section shows: a "…" beside a lone tab would be a row of one. */
+const MIN_SHOWN = 2;
 
 /** Which of a row's `count` tabs to show: [start, end), whether the "…" tab is needed, and what clicking it does. */
 function usePages(ref: React.RefObject<HTMLElement | null>, count: number, front: number, min: number, gap: number) {
@@ -462,13 +464,16 @@ function usePages(ref: React.RefObject<HTMLElement | null>, count: number, front
     return () => sizes.disconnect();
   }, [ref]);
   const fits = Math.max(1, Math.floor((room + gap) / (min + gap)));
-  const per = count <= fits ? count : Math.max(1, Math.floor((room - MORE_W) / (min + gap)));
+  // Paging only starts once a section can show at least two tabs and there is a third to page to; below that the tabs
+  // squeeze. Each section shows `per` tabs: the last one is filled from the end, so it never holds a lone tab.
+  const per = count <= Math.max(fits, MIN_SHOWN) ? count : Math.max(MIN_SHOWN, Math.floor((room - MORE_W + gap) / (min + gap)));
   const pages = Math.max(1, Math.ceil(count / Math.max(1, per)));
   const [page, setPage] = useState(0);
   // The tab in front decides the section whenever it, or how many fit, changes.
-  useLayoutEffect(() => { if (front >= 0 && per > 0) setPage(Math.floor(front / per)); }, [front, per]);
+  useLayoutEffect(() => { if (front >= 0 && per > 0) setPage(Math.min(Math.floor(front / per), Math.ceil(count / per) - 1)); }, [front, per, count]);
   const at = Math.min(page, pages - 1);
-  return { start: at * per, end: Math.min(count, (at + 1) * per), more: pages > 1, next: () => setPage((at + 1) % pages), shown: `${at + 1} of ${pages}` };
+  const start = Math.max(0, Math.min(at * per, count - per));
+  return { start, end: Math.min(count, start + per), more: pages > 1, next: () => setPage((at + 1) % pages), shown: `${at + 1} of ${pages}` };
 }
 
 /** The "…" tab at the end of a crowded row. */

@@ -130,7 +130,7 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .tab-num { backgro
 /* A tab's name being changed (double-click it, or right-click > Rename). */
 .tab-rename { flex: 1; min-width: 0; height: 18px; margin-left: -4px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg-deep); color: var(--text); font: inherit; outline: 0; -webkit-app-region: no-drag; user-select: text; }
 /* The "…" at the end of a row too crowded to show every tab at a readable width: it moves on to the next section. */
-.tab-more { -webkit-app-region: no-drag; flex: none; width: 27px; height: 26px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 22%, transparent); color: var(--dim); font: 12px var(--mono); letter-spacing: 1px; transition: color 0.15s ease, background-color 0.15s ease; }
+.tab-more { -webkit-app-region: no-drag; flex: none; margin-left: 8px; width: 27px; height: 26px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 22%, transparent); color: var(--dim); font: 12px var(--mono); letter-spacing: 1px; transition: color 0.15s ease, background-color 0.15s ease; }
 .tab-more:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 55%, transparent); }
 /* A file's tab, over its editor. */
 .toptab.filetab { flex: 0 1 auto; width: 150px; height: 26px; border-radius: 7px; }
@@ -164,9 +164,10 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
 .tab-group.is-front:not(.is-dragging), .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging) {
   height: calc(var(--bar) - var(--tab-top)); margin-bottom: -1px;
   border-radius: 7px 7px 0 0; border-bottom-color: transparent !important;
-  --tab-outline: var(--line);
+  /* The folder's outline is the very line it runs into (the row's bottom line, over the note or terminal), with the
+     keyboard or without, hovered or not, so where the two meet there is no seam of another shade. */
+  --tab-outline: var(--line) !important;
 }
-.tab-group.is-front:has(> .toptab.is-active), .toptab.filetab.is-active { --tab-outline: color-mix(in srgb, var(--line), var(--text) 30%); }
 /* The terminals' ground is the window's own tint; the editors' is solid. */
 .tab-group { --fold-bg: color-mix(in srgb, var(--bg) calc(var(--alpha) * 100%), transparent); }
 .toptab.filetab { --fold-bg: var(--editor-bg); }
@@ -811,6 +812,18 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .link-box .link-input::placeholder { color: var(--faint); }
 .link-box.is-editing { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 @keyframes link-box-in { from { opacity: 0; transform: translateY(-3px); } }
+/* The box under text selected in a note (AskBox.tsx): a question typed there goes to an agent in a new terminal tab.
+   Quiet until it has the keyboard. While it does, the passage stays marked. */
+.ask-box { position: absolute; z-index: 8; width: 320px; max-width: calc(100% - 16px); height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: 7px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 20px rgb(0 0 0 / 0.28); font: 12px/1.4 var(--mono); cursor: text; animation: link-box-in 0.18s var(--ease-out); transition: border-color 0.2s, background-color 0.2s; }
+.ask-box:hover { border-color: color-mix(in srgb, var(--line), var(--text) 25%); }
+.ask-box.is-typing { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ask-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--neon); }
+.ask-input::placeholder { color: var(--faint); }
+.ask-input:focus-visible { outline: 0; }
+.ask-box:not(.is-typing) .ask-input { pointer-events: none; }
+.ask-key { flex: none; color: var(--faint); font-size: 11px; }
+::highlight(astrolabe-ask) { background-color: var(--selection); }
+
 @media (prefers-reduced-motion: reduce) { .link-box { animation: none; } }
 .toast { position: fixed; z-index: 60; left: 50%; bottom: 26px; transform: translateX(-50%); padding: 6px 13px; border-radius: 7px; background: var(--surface-hi); border: 1px solid var(--line); box-shadow: 0 8px 26px rgb(0 0 0 / 0.35); font-size: 12px; animation: toast-in 0.2s ease-out; }
 .tooltip { position: fixed; z-index: 70; display: flex; align-items: center; gap: 9px; padding: 4px 8px; border-radius: 6px; background: var(--surface-hi); border: 1px solid var(--line); box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); font-size: 11.5px; color: var(--text); white-space: nowrap; pointer-events: none; }
