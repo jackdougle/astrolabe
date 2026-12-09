@@ -119,6 +119,38 @@ export function moveLeaf(root: LayoutNode, pane: string, target: string | null, 
   return sameShape(next, root) ? root : next;
 }
 
+/** Where a pane sits: the panes it shares a split with, the side of them it is on, and its share of the split.
+ *  Null when it is the whole tree. */
+export interface Spot { sib: string[]; edge: Edge; ratio: number }
+export function spotOf(node: LayoutNode, pane: string): Spot | null {
+  if (node.type === 'leaf') return null;
+  const row = node.dir === 'row';
+  if (node.a.type === 'leaf' && node.a.pane === pane) return { sib: leaves(node.b), edge: row ? 'left' : 'top', ratio: node.ratio };
+  if (node.b.type === 'leaf' && node.b.pane === pane) return { sib: leaves(node.a), edge: row ? 'right' : 'bottom', ratio: node.ratio };
+  return spotOf(node.a, pane) ?? spotOf(node.b, pane);
+}
+
+/** Puts `added` back where a pane was (`spotOf`): against the same panes, on the same side, at the same share.
+ *  When those panes have since been rearranged, against the first of them still there; when none are, against that edge of the whole tree. */
+export function putBack(root: LayoutNode, added: LayoutNode, spot: Spot | null, id: string): LayoutNode {
+  if (!spot) return addNode(root, added, null, 'right', id);
+  const first = spot.edge === 'left' || spot.edge === 'top';
+  const want = [...spot.sib].sort().join(' ');
+  let done = false;
+  const walk = (n: LayoutNode): LayoutNode => {
+    if (done) return n;
+    if (leaves(n).sort().join(' ') === want) {
+      done = true;
+      return { type: 'split', id, dir: across(spot.edge) ? 'row' : 'col', ratio: spot.ratio, a: first ? added : n, b: first ? n : added };
+    }
+    return n.type === 'split' ? { ...n, a: walk(n.a), b: walk(n.b) } : n;
+  };
+  const next = walk(root);
+  if (done) return next;
+  const here = leaves(root).filter((p) => spot.sib.includes(p));
+  return addNode(root, added, here.length ? (first ? here[0] : here[here.length - 1]) : null, spot.edge, id);
+}
+
 export const opposite = (e: Edge): Edge => (e === 'left' ? 'right' : e === 'right' ? 'left' : e === 'top' ? 'bottom' : 'top');
 export const across = (e: Edge) => e === 'left' || e === 'right';
 

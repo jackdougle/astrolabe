@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { api, appInfo, basename, tildify } from './api';
 import { carried, carry, hasCarried } from './handoff';
-import { addLeaf, addNode, Edge, editorHeaderColumns, keepLeaves, LayoutNode, leaves, moveLeaf, opposite, removeLeaf, replaceLeaf, setRatio } from './layout';
+import { addLeaf, addNode, Edge, editorHeaderColumns, keepLeaves, LayoutNode, leaves, moveLeaf, opposite, putBack, removeLeaf, replaceLeaf, setRatio, Spot, spotOf } from './layout';
 import { exitDelay } from './motion';
 import { bus, markMoving } from './panes';
 import { applyTheme, getTheme } from './themes';
@@ -152,7 +152,9 @@ interface State {
   /** `stay` leaves the keyboard where it is and shows both areas. */
   newTab(cwd?: string, opts?: { stay?: boolean }): string;
   closeTab(id: string, remember?: boolean): void;
-  closePane(id: string): void;
+  /** `remember` (the default) lets ⇧⌘T bring it back. */
+  closePane(id: string, remember?: boolean): void;
+  /** Brings back what was closed last, wherever it was: a terminal tab, one terminal of a split, a file, or an editor. */
   reopenClosedTab(): Promise<void>;
   /** Takes a terminal off screen and leaves it running: the one given, or the one used last in the tab in front. */
   hideTerm(id?: string): void;
@@ -211,7 +213,7 @@ interface State {
   commandFinished(paneId: string, exit: number): void;
   /** Opens a file in the editor used last (the first file opens the editor area). `beside` opens it in a new editor
    *  against that edge of the editor used last instead. `stay` leaves the keyboard where it is. */
-  openFile(path: string, pos?: { line: number; col?: number; end?: boolean; blank?: string } | null, opts?: { blank?: string; stay?: boolean; beside?: Edge; keep?: boolean; fromLink?: boolean; paneId?: string; rendered?: boolean }): void;
+  openFile(path: string, pos?: { line: number; col?: number; end?: boolean; blank?: string } | null, opts?: { blank?: string; stay?: boolean; beside?: Edge; keep?: boolean; fromLink?: boolean; paneId?: string; rendered?: boolean; at?: number }): void;
   stepLink(delta: -1 | 1): void;
   /** Makes a temporary tab one that stays: in one editor, or wherever the file is open. */
   keepFile(path: string, paneId?: string): void;
@@ -234,12 +236,21 @@ interface State {
 /** The terminals ⇧⌘U last brought back, and when each had been hidden: pressed again, it hides them again. */
 let broughtBack: { id: string; at: number }[] = [];
 
-const closedTermTabs: { root: LayoutNode; activePane: string; dirs: Record<string, string>; index: number; maximized: boolean }[] = [];
-const closedFileTabs: { paneId: string; file: OpenFile }[] = [];
-let reopeningFile = false;
-function rememberClosed<T>(stack: T[], tab: T) {
-  stack.push(tab);
-  if (stack.length > 50) stack.shift();
+/** What was closed, last at the end, for ⇧⌘T. Each keeps its place: a tab its place in the row, a terminal or an
+ *  editor the panes it sat against (`Spot`), a file its place among the editor's tabs. */
+type Closed =
+  | { kind: 'tab'; id: string; root: LayoutNode; activePane: string; dirs: Record<string, string>; index: number; maximized: boolean }
+  | { kind: 'term'; tab: string; index: number; spot: Spot | null; cwd: string }
+  | { kind: 'file'; pane: string; at: number; file: OpenFile }
+  | { kind: 'editor'; pane: string; files: OpenFile[]; active: string | null; spot: Spot | null };
+const closed: Closed[] = [];
+/** Tabs and panes brought back get new ids: what was closed after them still finds them by their old ones. */
+const renamed = new Map<string, string>();
+const now = (id: string) => { while (renamed.has(id)) id = renamed.get(id)!; return id; };
+let reopening = false;
+function rememberClosed(entry: Closed) {
+  closed.push(entry);
+  if (closed.length > 50) closed.shift();
 }
 
 let seq = 0;
@@ -369,8 +380,8 @@ export const useStore = create<State>((set, get) => ({
     if (remember) {
       const ids = shownTerms(s, tab);
       const root = keepLeaves(tab.root, (pane) => ids.includes(pane));
-      if (root) rememberClosed(closedTermTabs, {
-        root, activePane: ids.includes(tab.activePane) ? tab.activePane : ids[0],
+      if (root) rememberClosed({
+        kind: 'tab', id, root, activePane: ids.includes(tab.activePane) ? tab.activePane : ids[0],
         dirs: Object.fromEntries(ids.map((pane) => [pane, (s.panes[pane] as TermPane).cwd])),
         index: tabGroups(s).indexOf(tab), maximized: tab.maximized,
       });
@@ -397,7 +408,7 @@ export const useStore = create<State>((set, get) => ({
     fadeOut(id, wasActive, finish);
   },
 
-  closePane(id) {
+  closePane(id, remember = true) {
     const s = get();
     const tree = treeOf(s, id);
     if (!tree) return;
@@ -406,6 +417,16 @@ export const useStore = create<State>((set, get) => ({
     if (s.leaving[id]) return;
     const order = leaves(tree.root).filter((p) => p === id || (!s.leaving[p] && !isHidden(s.panes[p])));
     const rest = order.filter((p) => p !== id);
+    const pane = s.panes[id];
+    // Where it sat, among the panes still on show (a tab's last terminal is remembered as the tab, by closeTab).
+    const spot = () => spotOf(keepLeaves(tree.root, (p) => order.includes(p)) ?? tree.root, id);
+    if (remember && rest.length && pane?.kind === 'terminal') {
+      rememberClosed({ kind: 'term', tab: tree.id, index: tabGroups(s).findIndex((t) => t.id === tree.id), spot: spot(), cwd: pane.cwd });
+    }
+    if (remember && pane?.kind === 'editor') {
+      const files = pane.files.filter((f) => !s.leaving[fileKey(id, f.path)]);
+      if (files.length) rememberClosed({ kind: 'editor', pane: id, files, active: pane.active, spot: spot() });
+    }
     if (tree.id === EDITORS) {
       // The last editor takes the editor area with it, and the keyboard goes back to the terminals.
       if (!rest.length) set({ focus: 'terminal', areas: { ...s.areas, full: false } });
@@ -413,7 +434,7 @@ export const useStore = create<State>((set, get) => ({
       fadeOut(id, true, () => removePane(id));
       return;
     }
-    if (!rest.length) { get().closeTab(tree.id); return; }
+    if (!rest.length) { get().closeTab(tree.id, remember); return; }
     const tab = s.tabs.find((t) => t.id === tree.id)!;
     const next = tab.activePane === id ? rest[Math.min(order.indexOf(id), rest.length - 1)] : tab.activePane;
     set({ tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, activePane: next, maximized: false } : t)) });
@@ -421,45 +442,11 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async reopenClosedTab() {
-    const s = get();
-    // The keyboard can move to the other area when its last tab closes. Keep that tab reachable.
-    let area = s.focus;
-    if (area === 'editor' && !closedFileTabs.length && !tabGroups(s).length) area = 'terminal';
-    else if (area === 'terminal' && !closedTermTabs.length && !liveEditors(s).length) area = 'editor';
-    if (area === 'editor') {
-      if (reopeningFile) return;
-      reopeningFile = true;
-      try {
-        while (closedFileTabs.length) {
-          const { paneId, file } = closedFileTabs.pop()!;
-          if (!file.path.startsWith('graph:')) {
-            const stat = await api.fs.stat(file.path);
-            if (!stat.exists || stat.dir) continue;
-          }
-          get().openFile(file.path, null, { paneId, keep: true, rendered: file.rendered, blank: file.blank });
-          return;
-        }
-      } finally { reopeningFile = false; }
-      return;
-    }
-    const closed = closedTermTabs.pop();
-    if (!closed) return;
-    // Closing a terminal ends its shell. Restore the splits and directories with fresh shells.
-    const panes = { ...s.panes };
-    let activePane = '';
-    const restore = (node: LayoutNode): LayoutNode => {
-      if (node.type === 'split') return { ...node, id: uid('s'), a: restore(node.a), b: restore(node.b) };
-      const pane = makeTerm(closed.dirs[node.pane]);
-      panes[pane.id] = pane;
-      if (node.pane === closed.activePane) activePane = pane.id;
-      return { type: 'leaf', pane: pane.id };
-    };
-    const root = restore(closed.root);
-    const tab: Tab = { id: uid('tab'), root, activePane, maximized: closed.maximized };
-    const group = tabGroups(s)[closed.index];
-    const tabs = [...s.tabs];
-    tabs.splice(group ? tabs.indexOf(group) : tabs.length, 0, tab);
-    set({ panes, tabs, activeTab: tab.id, focus: 'terminal' });
+    if (reopening) return;
+    reopening = true;
+    try {
+      while (closed.length) if (await reopen(closed.pop()!)) return;
+    } finally { reopening = false; }
   },
 
   hideTerm(id) {
@@ -710,7 +697,7 @@ export const useStore = create<State>((set, get) => ({
     }
     if (showing(s) === 'terminal') { set({ focus: 'editor', areas: { ...s.areas, full: false } }); return; }
     // Editors that hold nothing are closed; ones with files are only hidden, behind terminals that fill the window.
-    if (live.every((e) => !e.files.length)) { for (const e of live) get().closePane(e.id); return; }
+    if (live.every((e) => !e.files.length)) { for (const e of live) get().closePane(e.id, false); return; }
     if (tabGroups(s).length) set({ focus: 'terminal', areas: { ...s.areas, full: true } });
   },
 
@@ -826,7 +813,8 @@ export const useStore = create<State>((set, get) => ({
       // The editor's temporary tab gives its place to the file: unless it holds unsaved typing, which is never dropped.
       const old = !has && temp ? last.files.find((f) => f.temp && !s.dirty[f.path] && !s.leaving[fileKey(last.id, f.path)]) : undefined;
       const files = has ? (opts?.keep ? last.files.map((f) => (f.path === path && f.temp ? { ...f, temp: undefined } : f)) : last.files)
-        : old ? last.files.map((f) => (f === old ? next : f)) : [...last.files, next];
+        : old ? last.files.map((f) => (f === old ? next : f))
+        : opts?.at !== undefined && last.id === opts.paneId ? [...last.files.slice(0, opts.at), next, ...last.files.slice(opts.at)] : [...last.files, next];
       let trail = last.trail;
       if (old && old.path === last.active && opts?.fromLink) {
         const past = trail?.files[trail.at].path === old.path ? trail.files.slice(0, trail.at) : [];
@@ -869,8 +857,10 @@ export const useStore = create<State>((set, get) => ({
     const live = p.files.filter((f) => f.path === path || !get().leaving[fileKey(paneId, f.path)]);
     const idx = live.findIndex((f) => f.path === path);
     if (idx < 0) return;
-    if (remember) rememberClosed(closedFileTabs, { paneId, file: live[idx] });
     const files = live.filter((f) => f.path !== path);
+    // The editor's last file takes the editor with it: remembered as the editor, so it comes back in its place.
+    if (remember) rememberClosed(files.length ? { kind: 'file', pane: paneId, at: idx, file: live[idx] }
+      : { kind: 'editor', pane: paneId, files: [live[idx]], active: path, spot: spotOf(get().editors.root ?? { type: 'leaf', pane: paneId }, paneId) });
     if (!files.length) {
       // Closing the last file when nothing else is open leaves you at an empty terminal, not a closed app.
       const s = get();
@@ -881,7 +871,7 @@ export const useStore = create<State>((set, get) => ({
         dropBlankNotes(s.panes);
         return;
       }
-      get().closePane(paneId);
+      get().closePane(paneId, false);
       return;
     }
     const active = p.active === path ? files[Math.min(idx, files.length - 1)].path : p.active;
@@ -922,7 +912,10 @@ export const useStore = create<State>((set, get) => ({
     const move = (p: string) => (p === from || p.startsWith(from + '/') ? to + p.slice(from.length) : p);
     const panes: Record<string, Pane> = {};
     const rename = (f: OpenFile) => ({ ...f, path: move(f.path), blank: f.path === from ? undefined : f.blank });
-    for (const entry of closedFileTabs) entry.file = rename(entry.file);
+    for (const entry of closed) {
+      if (entry.kind === 'file') entry.file = rename(entry.file);
+      if (entry.kind === 'editor') { entry.files = entry.files.map(rename); entry.active = entry.active && move(entry.active); }
+    }
     for (const p of Object.values(s.panes)) {
       // A ⌘N note that is given a name of its own is no longer a blank one to clear away.
       panes[p.id] = p.kind === 'editor' ? { ...p, files: p.files.map(rename), active: p.active ? move(p.active) : null, reveal: null, trail: p.trail && { ...p.trail, files: p.trail.files.map(rename) } } : p;
@@ -1075,6 +1068,69 @@ carry('layout', (): Carried | null => {
 });
 
 /** Marks something as leaving so it can animate out, then runs `finish` (unless the close was called off meanwhile). */
+/** Puts one closed thing back where it was. False when there is nothing left of it to bring back (its files are gone). */
+async function reopen(c: Closed): Promise<boolean> {
+  const there = async (f: OpenFile) => {
+    if (f.path.startsWith('graph:')) return true;
+    const stat = await api.fs.stat(f.path);
+    return stat.exists && !stat.dir;
+  };
+  const st = useStore.getState;
+  if (c.kind === 'file') {
+    if (!(await there(c.file))) return false;
+    const paneId = now(c.pane);
+    st().openFile(c.file.path, null, { paneId, at: c.at, keep: true, rendered: c.file.rendered, blank: c.file.blank });
+    return true;
+  }
+  const spot = (sp: Spot | null) => sp && { ...sp, sib: sp.sib.map(now) };
+  if (c.kind === 'editor') {
+    const files: OpenFile[] = [];
+    for (const f of c.files) if (await there(f)) files.push(f);
+    if (!files.length) return false;
+    const s = st();
+    const pane: EditorPane = { id: uid('e'), kind: 'editor', files, active: files.some((f) => f.path === c.active) ? c.active : files[0].path, reveal: null };
+    renamed.set(c.pane, pane.id);
+    const leaf: LayoutNode = { type: 'leaf', pane: pane.id };
+    const root = s.editors.root ? putBack(s.editors.root, leaf, spot(c.spot), uid('s')) : leaf;
+    useStore.setState({ panes: { ...s.panes, [pane.id]: pane }, editors: { root, active: pane.id, maximized: false }, focus: 'editor', areas: { ...s.areas, full: false } });
+    return true;
+  }
+  // Closing a terminal ends its shell: it comes back with a fresh one, in the folder it was in.
+  const s = st();
+  const panes = { ...s.panes };
+  const tabs = [...s.tabs];
+  const inRow = (index: number) => { const group = tabGroups(s)[index]; return group ? tabs.indexOf(group) : tabs.length; };
+  if (c.kind === 'term') {
+    const pane = makeTerm(c.cwd);
+    panes[pane.id] = pane;
+    const leaf: LayoutNode = { type: 'leaf', pane: pane.id };
+    const at = tabs.findIndex((t) => t.id === now(c.tab) && !s.leaving[t.id]);
+    if (at >= 0) tabs[at] = { ...tabs[at], root: putBack(tabs[at].root, leaf, spot(c.spot), uid('s')), activePane: pane.id, maximized: false };
+    else {
+      // Its tab has closed since: it comes back as a tab of its own, in the tab's place.
+      const tab: Tab = { id: uid('tab'), root: leaf, activePane: pane.id, maximized: false };
+      renamed.set(c.tab, tab.id);
+      tabs.splice(inRow(c.index), 0, tab);
+    }
+    useStore.setState({ panes, tabs, activeTab: at >= 0 ? tabs[at].id : now(c.tab), focus: 'terminal', areas: { ...s.areas, full: s.areas.full && s.focus === 'terminal' } });
+    return true;
+  }
+  let activePane = '';
+  const restore = (node: LayoutNode): LayoutNode => {
+    if (node.type === 'split') return { ...node, id: uid('s'), a: restore(node.a), b: restore(node.b) };
+    const pane = makeTerm(c.dirs[node.pane]);
+    panes[pane.id] = pane;
+    renamed.set(node.pane, pane.id);
+    if (node.pane === c.activePane) activePane = pane.id;
+    return { type: 'leaf', pane: pane.id };
+  };
+  const tab: Tab = { id: uid('tab'), root: restore(c.root), activePane, maximized: c.maximized };
+  renamed.set(c.id, tab.id);
+  tabs.splice(inRow(c.index), 0, tab);
+  useStore.setState({ panes, tabs, activeTab: tab.id, focus: 'terminal', areas: { ...s.areas, full: s.areas.full && s.focus === 'terminal' } });
+  return true;
+}
+
 function fadeOut(key: string, shown: boolean, finish: () => void) {
   const ms = exitDelay();
   if (!ms) { finish(); return; }

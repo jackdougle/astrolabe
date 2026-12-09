@@ -359,7 +359,7 @@ export const commands: Command[] = [
     bus.emit('fs.changed');
   } },
   { id: 'tab.new', title: 'New terminal tab', keys: ['cmd+t'], run: () => { S().newTab(); refocus(); } },
-  { id: 'tab.reopen', title: 'Reopen the last closed tab in this area', keys: ['cmd+shift+t'], run: async () => { await S().reopenClosedTab(); refocus(); } },
+  { id: 'tab.reopen', title: 'Reopen what was closed last (tab, terminal, file or editor), where it was', keys: ['cmd+shift+t'], run: async () => { await S().reopenClosedTab(); refocus(); } },
   { id: 'tab.close', title: 'Close tab (this file, or this tab with all its terminals)', keys: ['cmd+shift+w'], run: () => {
     const e = editor();
     if (e?.active) closeFileTab(e.id, e.active);
