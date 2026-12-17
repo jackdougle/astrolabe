@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, basename } from '../lib/api';
 import { bindingConflict, commandKeys, commands, defaultBindingConflict, formatKeys, handleShortcut, hotkeys, keyOf, setCommandKeys, shortcutLabel } from '../lib/commands';
-import { applyHeadingFont, applyNotesFont, BUNDLED, faceOf, FontInfo, googleFonts, loadGoogleFont, noteRecentFont, recentFonts, SYSTEM } from '../lib/fonts';
+import { applyAgentFont, applyHeadingFont, applyNotesFont, BUNDLED, faceOf, FontInfo, googleFonts, loadGoogleFont, noteRecentFont, recentFonts, SYSTEM, UI_SANS } from '../lib/fonts';
 import { fuzzyFilter } from '../lib/fuzzy';
 import { history, MONO, setMonacoTheme } from '../lib/monaco';
 import { bus, focusPane } from '../lib/panes';
@@ -9,7 +9,7 @@ import { activeTermPane, chosenOutputWeight, DEFAULT_SETTINGS, focusedId, isMark
 import { Icon } from './Icons';
 import { applyTheme, getTheme, THEMES, type Theme } from '../lib/themes';
 
-interface Row { /** The last of the recently used fonts: a line under it. */ rule?: boolean; theme?: Theme; size?: FontSizeKey; key: string; label: string; detail?: string; hint?: string; positions?: number[]; /** `side`: chosen with ⌘ held. */ run: (side?: boolean) => void; preview?: () => void; /** CSS font stack the label is drawn in. */ face?: string; /** Google Fonts family to fetch once the row is on screen. */ load?: string }
+interface Row { /** The last of the recently used fonts: a line under it. */ rule?: boolean; theme?: Theme; size?: FontSizeKey; /** A slider on the right of the row. */ slider?: 'transparency'; key: string; label: string; detail?: string; hint?: string; positions?: number[]; /** `side`: chosen with ⌘ held. */ run: (side?: boolean) => void; preview?: () => void; /** CSS font stack the label is drawn in. */ face?: string; /** Google Fonts family to fetch once the row is on screen. */ load?: string }
 const LITERATA_FACE = '"Literata Variable", Georgia, serif';
 
 const PLACEHOLDER: Record<PaletteMode, string> = {
@@ -20,6 +20,7 @@ const PLACEHOLDER: Record<PaletteMode, string> = {
   'fonts-notes': 'Search Google Fonts for the text of notes',
   'fonts-headings': 'Search Google Fonts for note headings',
   'fonts-code': 'Search monospaced Google Fonts for the terminal and editor',
+  'fonts-agent': 'Search Google Fonts for the AI sidebar',
   settings: 'Settings',
   appearance: '',
   fonts: 'Fonts and sizes',
@@ -30,7 +31,7 @@ const PLACEHOLDER: Record<PaletteMode, string> = {
 // Escape steps back to the menu a mode was opened from; the top-level modes close.
 const PARENT: Partial<Record<PaletteMode, PaletteMode>> = {
   appearance: 'settings', fonts: 'settings', behaviour: 'settings',
-  'fonts-notes': 'fonts', 'fonts-headings': 'fonts', 'fonts-code': 'fonts',
+  'fonts-notes': 'fonts', 'fonts-headings': 'fonts', 'fonts-code': 'fonts', 'fonts-agent': 'fonts',
 };
 
 type Choice = Omit<Row, 'positions'>;
@@ -62,7 +63,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   const [fonts, setFonts] = useState<FontInfo[] | null>(null);
   // Bumped whenever a preview is cancelled or chosen, so a font still loading cannot land after that.
   const previewSeq = useRef(0);
-  const originalFonts = useRef({ notes: useStore.getState().settings.notesFont, headings: useStore.getState().settings.headingFont, code: useStore.getState().settings.fontFamily });
+  const originalFonts = useRef({ notes: useStore.getState().settings.notesFont, headings: useStore.getState().settings.headingFont, code: useStore.getState().settings.fontFamily, agent: useStore.getState().settings.agentFont ?? '' });
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const root = useStore((s) => projectRoot(s));
@@ -83,6 +84,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     if (mode === 'themes' || mode === 'appearance') { const t = getTheme(useStore.getState().settings.theme); applyTheme(t, useStore.getState().settings.accentColor); setMonacoTheme(t); bus.emit('theme.preview'); }
     if (mode === 'fonts-notes') applyNotesFont(originalFonts.current.notes);
     if (mode === 'fonts-headings') applyHeadingFont(originalFonts.current.headings);
+    if (mode === 'fonts-agent') applyAgentFont(originalFonts.current.agent);
     if (mode === 'fonts-code') useStore.getState().updateSettings({ fontFamily: originalFonts.current.code });
   };
   const close = (refocus = true) => {
@@ -92,7 +94,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   };
   const go = (next: PaletteMode) => { revertPreview(); setMode(next); setQuery(''); };
   const back = () => { const parent = PARENT[mode]; if (parent) go(parent); else close(); };
-  const flip = (key: 'wordWrap' | 'smoothCaret' | 'spellcheck' | 'restoreSession' | 'previewTabs' | 'reviewChanges' | 'printInTheme' | 'starfield' | 'noteTitle' | 'titleWires') => {
+  const flip = (key: 'wordWrap' | 'smoothCaret' | 'spellcheck' | 'restoreSession' | 'previewTabs' | 'reviewChanges' | 'printInTheme' | 'evenSplits' | 'starfield' | 'glass' | 'noteTitle' | 'titleWires') => {
     const patch: Partial<Settings> = { [key]: !useStore.getState().settings[key] };
     useStore.getState().updateSettings(patch);
   };
@@ -107,7 +109,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   }, [mode, root]);
 
   useEffect(() => {
-    if (mode !== 'fonts-notes' && mode !== 'fonts-headings' && mode !== 'fonts-code') return;
+    if (mode !== 'fonts-notes' && mode !== 'fonts-headings' && mode !== 'fonts-code' && mode !== 'fonts-agent') return;
     let live = true;
     googleFonts().then((list) => { if (live) setFonts(list); });
     return () => { live = false; };
@@ -132,6 +134,8 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     })));
     if (mode === 'themes') return themeRows();
     if (mode === 'appearance') return [...choose([
+      { key: 'transparency', label: 'Transparency', slider: 'transparency', detail: !getTheme(settings.theme).dark && !settings.glass ? 'light themes stay solid outside liquid glass' : undefined, run: () => listRef.current?.querySelector<HTMLInputElement>('.palette-slider input')?.focus() },
+      { key: 'glass', label: 'Liquid glass mode', detail: on(settings.glass), run: () => flip('glass') },
       { key: 'starfield', label: 'Starfield behind the window', detail: on(settings.starfield), run: () => flip('starfield') },
       { key: 'accent-color', label: 'Accent colour', detail: settings.accentColor, run: () => {
         const value = window.prompt('Accent colour (hex)', settings.accentColor);
@@ -144,6 +148,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
       { key: 'code', size: 'fontSize', label: 'Terminal and code font', detail: settings.fontFamily || 'Commit Mono, built in', run: () => go('fonts-code') },
       { key: 'notes', size: 'notesSize', label: 'Notes text font', detail: settings.notesFont || 'SF Pro, built in', run: () => go('fonts-notes') },
       { key: 'headings', size: 'headingSize', label: 'Notes heading font', detail: settings.headingFont || 'Literata, built in', run: () => go('fonts-headings') },
+      { key: 'agent', label: 'AI sidebar font (2.5 points smaller than notes text)', detail: settings.agentFont || 'Instrument Sans, the interface font', run: () => go('fonts-agent') },
       { key: 'navigator', size: 'sidebarSize', label: 'Navigator', run: () => listRef.current?.querySelector<HTMLInputElement>('[data-size="sidebarSize"] input')?.focus() },
       { key: 'outputWeight', label: `Terminal text weight: ${WEIGHTS[weightNow]}`, detail: `click for ${WEIGHTS[weightNext].toLowerCase()}`, run: () => useStore.getState().updateSettings({ outputWeight: weightNext }) },
       { key: 'reset', label: 'Reset font sizes', run: () => {
@@ -160,20 +165,22 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
         { key: 'preview', label: 'Temporary tabs for opened files', detail: on(settings.previewTabs), run: () => flip('previewTabs') },
         { key: 'review', label: 'Mark changes made from outside, to accept or reject', detail: on(settings.reviewChanges), run: () => flip('reviewChanges') },
         { key: 'printtheme', label: 'Print notes in the app\'s theme (off: black on white)', detail: on(settings.printInTheme), run: () => flip('printInTheme') },
+        { key: 'evensplit', label: 'New terminals make every terminal in the tab the same size (off: halve the one in front)', detail: on(settings.evenSplits), run: () => flip('evenSplits') },
         { key: 'restore', label: 'Reopen last session on launch', detail: on(settings.restoreSession), run: () => flip('restoreSession') },
         { key: 'scroll', label: `Scroll speed ${settings.scrollSpeed}×`, detail: `click for ${next}×`, run: () => useStore.getState().updateSettings({ scrollSpeed: next }) },
       ]);
     }
-    if (mode === 'fonts-notes' || mode === 'fonts-headings' || mode === 'fonts-code') {
+    if (mode === 'fonts-notes' || mode === 'fonts-headings' || mode === 'fonts-code' || mode === 'fonts-agent') {
       if (!fonts) return [];
       const code = mode === 'fonts-code';
       const headings = mode === 'fonts-headings';
-      const apply = headings ? applyHeadingFont : applyNotesFont;
+      const agent = mode === 'fonts-agent';
+      const apply = headings ? applyHeadingFont : agent ? applyAgentFont : applyNotesFont;
       // The families that ship with the app come first for notes, and are there even when the catalogue could not be fetched.
       const shipped: FontInfo[] = code ? [] : Object.keys(BUNDLED).map((family) => ({ family, category: 'Built in' }));
-      const pool: FontInfo[] = [{ family: '', category: code ? 'Built in: Commit Mono' : headings ? 'Built in: Literata' : 'Built in: SF Pro' }, ...shipped, ...(code ? fonts.filter((f) => f.category === 'Monospace') : fonts.filter((f) => !BUNDLED[f.family]))];
-      const current = code ? originalFonts.current.code : headings ? originalFonts.current.headings : originalFonts.current.notes;
-      const builtIn = code ? MONO : headings ? LITERATA_FACE : SYSTEM;
+      const pool: FontInfo[] = [{ family: '', category: code ? 'Built in: Commit Mono' : headings ? 'Built in: Literata' : agent ? 'Built in: Instrument Sans' : 'Built in: SF Pro' }, ...shipped, ...(code ? fonts.filter((f) => f.category === 'Monospace') : fonts.filter((f) => !BUNDLED[f.family]))];
+      const current = code ? originalFonts.current.code : headings ? originalFonts.current.headings : agent ? originalFonts.current.agent : originalFonts.current.notes;
+      const builtIn = code ? MONO : headings ? LITERATA_FACE : agent ? UI_SANS : SYSTEM;
       // Applies the font at once. Its stack falls back to the built-in face until the file arrives, so nothing waits on the network;
       // the terminals are re-measured once it has loaded.
       const preview = (family: string) => {
@@ -188,7 +195,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
         });
       };
       // With nothing typed, the fonts used last come first, with a line under them.
-      const slot = code ? 'code' : headings ? 'headings' : 'notes';
+      const slot = code ? 'code' : headings ? 'headings' : agent ? 'agent' : 'notes';
       const recent = query.trim() ? [] : [...new Set([...recentFonts(slot), current])].filter((f) => pool.some((p) => p.family === f)).slice(0, 5);
       const ordered = recent.length ? [...recent.map((f) => pool.find((p) => p.family === f)!), ...pool.filter((p) => !recent.includes(p.family))] : pool;
       return fuzzyFilter(query, ordered, (f) => f.family || 'Default', limit).map((h, i) => ({
@@ -205,7 +212,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
           committed.current = true;
           noteRecentFont(slot, family);
           if (code) s.updateSettings({ fontFamily: family });
-          else { apply(family); s.updateSettings(headings ? { headingFont: family } : { notesFont: family }); }
+          else { apply(family); s.updateSettings(headings ? { headingFont: family } : agent ? { agentFont: family } : { notesFont: family }); }
           s.showToast(family ? `Using ${family}` : 'Using the built-in font');
           close();
           if (family) loadGoogleFont(family).then(async (ok) => {
@@ -346,6 +353,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
         </span>
         {r.detail && <span className="palette-detail">{r.detail}</span>}
         {r.hint && <kbd>{r.hint}</kbd>}
+        {r.slider && <TransparencySlider returnFocus={() => inputRef.current?.focus()} />}
         {r.size && <FontSizeControl field={r.size} label={r.label} value={sizeInPx(settings, r.size)} returnFocus={() => inputRef.current?.focus()} />}
       </div>
     );
@@ -359,7 +367,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   const empty = mode === 'files' && !files ? 'Listing files…'
     : mode === 'files' ? (query.includes('.') ? 'No file matches that name.' : 'No note matches that name. Type a . to look through every file.')
     : mode === 'history' ? (history.length ? 'No past command matches.' : 'No command history yet.')
-    : (mode === 'fonts-notes' || mode === 'fonts-headings' || mode === 'fonts-code') ? (!fonts ? 'Fetching the Google Fonts list…' : fonts.length ? 'No font matches that name.' : 'Could not reach Google Fonts. Check your connection.')
+    : (mode === 'fonts-notes' || mode === 'fonts-headings' || mode === 'fonts-code' || mode === 'fonts-agent') ? (!fonts ? 'Fetching the Google Fonts list…' : fonts.length ? 'No font matches that name.' : 'Could not reach Google Fonts. Check your connection.')
     : 'Nothing matches.';
 
   return (
@@ -388,9 +396,9 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
           const el = e.currentTarget;
           if (rows.length >= limit && el.scrollTop + el.clientHeight >= el.scrollHeight - 160) setLimit((n) => (rows.length >= n ? n + PAGE : n));
         }} onMouseDown={(e) => {
-          if ((e.target as Element).closest('.font-size-control')) return;
+          if ((e.target as Element).closest('.font-size-control, .palette-slider')) return;
           e.preventDefault();
-          if (document.activeElement?.closest('.font-size-control')) inputRef.current?.focus();
+          if (document.activeElement?.closest('.font-size-control, .palette-slider')) inputRef.current?.focus();
         }}>
           {rows.length === 0 && <div className="palette-empty">{empty}</div>}
           {(firstTheme < 0 ? rows : rows.slice(0, firstTheme)).map(renderRow)}
@@ -404,6 +412,33 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
         </div>}
       </div>
     </div>
+  );
+}
+
+/** How see-through the window is, 0–70%. Dragging shows it at once and saves when let go; when the window is not in
+    front it stays 6 points more see-through, as before. */
+const MAX_SEE_THROUGH = 70;
+function TransparencySlider({ returnFocus }: { returnFocus: () => void }) {
+  const saved = useStore((s) => Math.round((1 - s.settings.opacityFocused) * 100));
+  const [draft, setDraft] = useState<number | null>(null);
+  const value = draft ?? saved;
+  const alphas = (v: number) => ({ opacityFocused: px(1 - v / 100), opacityUnfocused: px(Math.max(0.15, 1 - v / 100 - 0.06)) });
+  const show = (v: number) => {
+    setDraft(v);
+    const a = alphas(v);
+    document.documentElement.style.setProperty('--alpha-focused', String(a.opacityFocused));
+    document.documentElement.style.setProperty('--alpha-unfocused', String(a.opacityUnfocused));
+  };
+  const commit = () => { if (draft != null) { useStore.getState().updateSettings(alphas(draft)); setDraft(null); } };
+  return (
+    <span className="palette-slider" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+      if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(); returnFocus(); }
+    }}>
+      <input type="range" min={0} max={MAX_SEE_THROUGH} step={1} value={value} aria-label="Window transparency"
+        style={{ '--fill': `${(value / MAX_SEE_THROUGH) * 100}%` } as React.CSSProperties}
+        onChange={(e) => show(Number(e.currentTarget.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <output>{value}%</output>
+    </span>
   );
 }
 

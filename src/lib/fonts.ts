@@ -22,7 +22,7 @@ function trimFonts(list: FontInfo[]): FontInfo[] {
 }
 
 /** Which font picker: notes text, note headings, or the terminal and code. */
-export type FontSlot = 'notes' | 'headings' | 'code';
+export type FontSlot = 'notes' | 'headings' | 'code' | 'agent';
 const RECENT_KEY = 'astrolabe.recentFonts';
 /** The fonts last chosen for a picker, latest first ('' is the built-in one). */
 export function recentFonts(slot: FontSlot): string[] {
@@ -72,6 +72,11 @@ export const SYSTEM = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvet
 /** Text of rendered notes: SF Pro unless a family was chosen. */
 export function applyNotesFont(family: string) {
   document.documentElement.style.setProperty('--notes', family ? `"${faceOf(family)}", ${SYSTEM}` : SYSTEM);
+}
+/** The AI sidebar's text: the interface's sans unless a family was chosen. */
+export const UI_SANS = '"Instrument Sans Variable", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif';
+export function applyAgentFont(family: string) {
+  document.documentElement.style.setProperty('--agent', family ? `"${faceOf(family)}", ${UI_SANS}` : UI_SANS);
 }
 /** Headings of rendered notes: Literata unless a family was chosen. */
 export function applyHeadingFont(family: string) {

@@ -90,6 +90,7 @@ const api = {
     zoom: (factor: number) => ipcRenderer.send('app:zoom', factor),
     unsavedCount: (n: number) => ipcRenderer.send('app:unsavedCount', n),
     checkUpdate: () => ipcRenderer.invoke('app:checkUpdate') as Promise<'dev' | 'no-source' | 'current' | 'reload' | 'relaunch' | 'busy'>,
+    sourceAt: () => ipcRenderer.invoke('app:sourceAt') as Promise<number>,
     /** `running` is how many terminals have a command going, which a relaunch would end. */
     installUpdate: (running: number) => ipcRenderer.invoke('app:installUpdate', running) as Promise<{ ok: boolean; detail?: string }>,
     /** What the page this one replaced left for it (see src/lib/handoff.ts), or null on an ordinary start. */
@@ -148,6 +149,14 @@ const api = {
      *  and `takeOutsideFiles` collects them. */
     onOutsideFiles: (fn: () => void) => on('app:outsideFiles', fn),
     takeOutsideFiles: () => ipcRenderer.invoke('app:takeOutsideFiles') as Promise<string[]>,
+  },
+  /** The AI sidebar's agents (electron/agents.ts). */
+  agent: {
+    /** Whether a provider's program is installed and signed in (null: it cannot say). */
+    check: (provider: string) => ipcRenderer.invoke('agent:check', provider) as Promise<{ installed: boolean; signedIn: boolean | null; detail?: string; login: string; install: string; models?: { id: string; name: string }[] } | null>,
+    send: (turnId: string, spec: { provider: string; prompt: string; cwd: string; session?: string; edit: boolean; model?: string }) => ipcRenderer.invoke('agent:send', turnId, spec) as Promise<boolean>,
+    stop: (turnId: string) => ipcRenderer.send('agent:stop', turnId),
+    onEvent: (fn: (turnId: string, event: any) => void) => on('agent:event', fn),
   },
   settings: {
     load: () => ipcRenderer.invoke('settings:load'),

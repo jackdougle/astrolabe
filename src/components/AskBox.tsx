@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { askAgent, lastAgent } from '../lib/ask';
+import { askAgent } from '../lib/ask';
+import { setQuote } from '../lib/agent';
 import type { monaco } from '../lib/monaco';
 
 // Text selected in a note brings up a small box under it for a question about that text. Click it (or press ⌥↩) and
-// type; Enter asks the agent last used in a terminal, in a new terminal tab beside the note (src/lib/ask.ts). Esc, or a
+// type; Enter adds the question and the passage to the AI sidebar's conversation, opening the sidebar (src/lib/agent.ts). Esc, or a
 // question sent, puts the box away for that selection. While the box has the keyboard the passage stays marked.
 
 /** A selection worth asking about: its text, its lines (raw view), and where it sits on screen. */
@@ -22,7 +23,6 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [typing, setTyping] = useState(false);
   const [question, setQuestion] = useState('');
-  const [agent, setAgent] = useState(() => lastAgent().name);
   const held = useRef<Picked | null>(null);
   const typingRef = useRef(false);
   typingRef.current = typing;
@@ -113,7 +113,6 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
     const p = read();
     if (!p) return;
     held.current = p;
-    setAgent(lastAgent().name);
     const css = (window as any).CSS;
     if (p.range && css?.highlights && (window as any).Highlight) css.highlights.set(HIGHLIGHT, new (window as any).Highlight(p.range.cloneRange()));
     setTyping(true);
@@ -132,6 +131,17 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
     toNote();
   };
 
+  // ⌃⌘I with text selected in this note takes the passage to the AI sidebar, to ask about it there.
+  useEffect(() => {
+    const grab = () => {
+      if (!active) return;
+      const p = read();
+      if (p) { setQuote({ passage: p.passage, path, lines: p.lines }); dismissed.current = p.passage; setAt(null); }
+    };
+    window.addEventListener('agent:grab', grab);
+    return () => window.removeEventListener('agent:grab', grab);
+  }, [active, rendered, path]);
+
   // ⌥↩ in the note goes to the box.
   useEffect(() => {
     if (!at || typing) return;
@@ -146,7 +156,7 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
   return (
     <div className={`ask-box${typing ? ' is-typing' : ''}`} ref={ref} style={at ? { left: at.x, top: at.y } : { display: 'none' }}
       onMouseDown={(e) => { if (!typing) { e.preventDefault(); e.stopPropagation(); start(); } }}>
-      <input ref={input} className="ask-input" value={question} spellCheck={false} placeholder={`Ask ${agent} about this…`}
+      <input ref={input} className="ask-input" value={question} spellCheck={false} placeholder="Ask about this…"
         onChange={(e) => setQuestion(e.target.value)}
         onBlur={() => { if (!typingRef.current) return; held.current = null; unmark(); setTyping(false); window.setTimeout(() => placeRef.current(), 0); }}
         onKeyDown={(e) => {

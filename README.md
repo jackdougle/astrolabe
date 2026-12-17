@@ -27,7 +27,7 @@ Tabs are named for the folder and the running program, like `~/project claude`. 
 
 The window has two areas side by side, the terminals and the editors, and they don't affect each other. Changing terminal tab leaves your files alone, and opening a file leaves your terminals alone.
 
-- A terminal tab holds one terminal or several (⌘D and ⇧⌘D split it). In the row along the top, a tab is one block of a fixed length with a segment for each of its terminals.
+- A terminal tab holds one terminal or several (⌘D and ⇧⌘D split it). A new one makes every terminal in the tab the same size; Settings, Behaviour (or the palette) switches that to halving only the one in front. In the row along the top, a tab is one block of a fixed length with a segment for each of its terminals.
 - The first file you open brings up the editors, and closing the last one puts them away. You can have several editors side by side (⌘\), each with its own files.
 - A file opens in a temporary tab with its name in italics, and the next file you open takes its place. Saving it or double-clicking it keeps the tab.
 - The tab whose window is showing is cut like a folder's tab: it runs down into the terminal or editor below it and takes its ground, so you can see at a glance which tab you're on. Its sides curve out into the window at the bottom, the top corners' rounding turned inside out, and switching tabs glides: the old one draws back up as the new one grows down. The one with the keyboard has the brighter outline.
@@ -68,6 +68,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘E, ⌘\ | Show or hide the editors, split the editor |
 | ⌃⌘F, ⌃⌘S, ⇧⌘↩ | Fill the window with one area, swap sides, maximize a pane |
 | ⌘G | The graph |
+| ⌃⌘I | AI sidebar. With text selected in a note, it comes along to ask about |
 | ⇧⌘B | Hide or show the top bar (the window's buttons go with it) |
 | ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom) |
 | ⇧⌘R | Markdown rendered or raw (lines always wrap; nothing scrolls sideways) |
@@ -107,7 +108,21 @@ Unsaved typing is never lost. The outside change is merged around it, and saving
 
 Settings > Behaviour turns the marks off. Then changes just appear, still merged around your typing.
 
-## The graph
+## The AI sidebar
+
+⌃⌘I (or the button at the far top right) opens a conversation with an agent along the right of the window, 35% of the editors' width each time it opens; drag its edge for another. The logos at its top pick Claude Code, Codex, Antigravity or Cursor. Under the text box is the agent's model: click it for a list to pick from, or press ⇧⇥ in the box for the next one. Claude Code's list is fixed (Fable, Opus, Sonnet, Haiku); Codex's comes from its own cache and config, Cursor's from `cursor-agent --list-models`; Antigravity has only its default. Each runs as the program you already have installed (`claude`, `codex`, `agy`, `cursor-agent`), so it uses whatever subscription that program is signed in with. Signed in, nothing is said. If not, a note says you can log in and offers to do it in a new terminal tab.
+
+The conversation carries on when you switch agent. Each message resumes that agent's own session, and an agent that missed part of the conversation is handed that part first. Select text in a note and ⌥↩ (or click the box under it) to ask about it: the passage and your question go into the same conversation. ⌃⌘I with text selected attaches it to the box in the sidebar instead.
+
+"Edit", under the text box beside the model, lets the agent change files, which show up in an open file as changes to accept or reject. Click it for read only. The text is 2.5 points smaller than a note's, in the interface's sans; Settings, Fonts has "AI sidebar font".
+
+While an agent works, its logo pulses in its own colours, "Thinking" shimmers in them, and two streaks run round the text box. The sidebar sits halfway between the terminal and the editor in shade, on a faint grid that stops above the text box.
+
+## Transparency and liquid glass
+
+Settings > Appearance has a Transparency slider (0–70%) for how much of the desktop shows through the window, and Liquid glass mode. Glass makes everything a little more see-through, editors included. It also turns lines into soft light that fades at the ends, and puts the front tabs, the palette and pop-ups behind frosted glass with a lit top edge. Light themes stay solid unless glass is on. Both are in the palette too ("Window transparency", "Liquid glass mode").
+
+
 
 ⌘G shows every note in the project as a point and every link between notes as a line. Linked notes pull together, lone notes settle in the gaps, and a note's colour comes from its folder. Scroll to zoom, drag to move, click a note to open it, and type in the box to find one.
 
@@ -142,4 +157,4 @@ This launches the built app against a throwaway config folder and runs a scenari
 
 ## Not built yet
 
-Agent integrations, notifications, code signing, dropping a tab into another window's row, and a smooth cursor inside running programs.
+Notifications, code signing, dropping a tab into another window's row, and a smooth cursor inside running programs.

@@ -42,6 +42,23 @@ export function leaves(node: LayoutNode, out: string[] = []): string[] {
   return out;
 }
 
+/** Every pane shown the same size: each split's line goes where its two sides' share of panes along it puts it
+ *  (three terminals side by side get a third each). Panes `shown` leaves out take no room; a split with nothing
+ *  shown on one side keeps its line. */
+export function evenOut(node: LayoutNode, shown: (pane: string) => boolean = () => true): LayoutNode {
+  const span = (n: LayoutNode, dir: 'row' | 'col'): number => {
+    if (n.type === 'leaf') return shown(n.pane) ? 1 : 0;
+    const a = span(n.a, dir), b = span(n.b, dir);
+    return n.dir === dir ? a + b : Math.max(a, b);
+  };
+  const walk = (n: LayoutNode): LayoutNode => {
+    if (n.type === 'leaf') return n;
+    const a = span(n.a, n.dir), b = span(n.b, n.dir);
+    return { ...n, ratio: a && b ? a / (a + b) : n.ratio, a: walk(n.a), b: walk(n.b) };
+  };
+  return walk(node);
+}
+
 export function replaceLeaf(node: LayoutNode, pane: string, make: (leaf: LayoutNode) => LayoutNode): LayoutNode {
   if (node.type === 'leaf') return node.pane === pane ? make(node) : node;
   return { ...node, a: replaceLeaf(node.a, pane, make), b: replaceLeaf(node.b, pane, make) };

@@ -1,4 +1,5 @@
 import * as monaco from 'monaco-editor';
+import { cycleModel, cycleProvider, newChat as newAgentChat, setOpen as setAgentOpen, useChat } from './agent';
 import { api, appInfo, basename, dirname, joinPath } from './api';
 import { GRAPH, graphRoot, isGraph } from './graph';
 import { leaves } from './layout';
@@ -15,6 +16,7 @@ import { getTheme, THEMES } from './themes';
 export interface Command { id: string; title: string; keys?: string[]; run: () => void; when?: () => boolean; keyWhen?: Record<string, () => boolean> }
 
 const S = () => useStore.getState();
+const agentChat = () => useChat.getState();
 const term = () => { const p = activePane(); return p?.kind === 'terminal' ? p : null; };
 const editor = () => { const p = activePane(); return p?.kind === 'editor' ? p : null; };
 /** How many changes made from outside are waiting in the file the keyboard is in. */
@@ -386,6 +388,11 @@ export const commands: Command[] = [
   } },
   { id: 'pane.splitRight', title: 'Split right: a new terminal', keys: ['cmd+d'], run: () => { S().split('row'); refocus(); } },
   { id: 'pane.splitDown', title: 'Split down: a new terminal', keys: ['cmd+shift+d'], run: () => { S().split('col'); refocus(); } },
+  { id: 'pane.evenSplits', title: 'Toggle how a new terminal is sized: every terminal in the tab the same size, or half of the one in front', run: () => {
+    const even = !S().settings.evenSplits;
+    S().updateSettings({ evenSplits: even });
+    S().showToast(even ? 'New terminals: all the same size' : 'New terminals: halve the one in front');
+  } },
   { id: 'pane.next', title: 'Next pane', keys: ['cmd+]'], when: () => !editor(), run: () => { S().cyclePane(1); refocus(); } },
   { id: 'pane.prev', title: 'Previous pane', keys: ['cmd+['], when: () => !editor(), run: () => { S().cyclePane(-1); refocus(); } },
   { id: 'pane.left', title: 'Focus pane to the left', keys: ['cmd+alt+arrowleft'], run: () => focusDirection(-1, 0) },
@@ -429,6 +436,18 @@ export const commands: Command[] = [
   // ⌘B is the navigator everywhere, a rendered note included (bold there is ** typed, or * twice over a selection).
   // ⌘L everywhere. ⌘B too, except in a rendered note, where it makes the text bold (Milkdown's own key).
   { id: 'sidebar.toggle', title: 'Show or hide the file navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
+  // The AI sidebar on the right (agent.ts). Opening it with text selected in a note brings that passage along.
+  { id: 'agent.toggle', title: 'Show or hide the AI sidebar', keys: ['ctrl+cmd+i'], run: () => {
+    const chat = agentChat();
+    const inPanel = !!(document.activeElement as HTMLElement | null)?.closest?.('.agent-panel');
+    if (chat.open && inPanel) { setAgentOpen(false); refocus(); return; }
+    window.dispatchEvent(new Event('agent:grab'));
+    setAgentOpen(true);
+    window.setTimeout(() => window.dispatchEvent(new Event('agent:focus')), 0);
+  } },
+  { id: 'agent.new', title: 'New AI conversation', run: () => { newAgentChat(); setAgentOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('agent:focus')), 0); } },
+  { id: 'agent.cycle', title: 'AI sidebar: next agent (Claude Code, Codex, Antigravity, Cursor)', run: () => cycleProvider(1) },
+  { id: 'agent.model', title: 'AI sidebar: next model of this agent', run: () => cycleModel(1) },
   { id: 'sidebar.files', title: 'Show files', keys: ['cmd+shift+e'], run: () => S().setSidebar({ visible: true, view: 'files' }) },
   { id: 'sidebar.search', title: 'Search in project', keys: ['cmd+shift+f'], run: () => { S().setSidebar({ visible: true, view: 'search' }); bus.emit('search.focus'); } },
   // ⌘P with the keyboard in a note prints it (printNote.ts); anywhere else it is the command palette.
@@ -439,6 +458,7 @@ export const commands: Command[] = [
   { id: 'palette.themes', title: 'Change theme', run: () => S().openPalette('themes') },
   { id: 'palette.fontsNotes', title: 'Choose notes text font (Google Fonts)', run: () => S().openPalette('fonts-notes') },
   { id: 'palette.fontsHeadings', title: 'Choose notes heading font (Google Fonts)', run: () => S().openPalette('fonts-headings') },
+  { id: 'palette.fontsAgent', title: 'Choose the AI sidebar font (Google Fonts)', run: () => S().openPalette('fonts-agent') },
   { id: 'palette.fontsCode', title: 'Choose terminal and code font (Google Fonts)', run: () => S().openPalette('fonts-code') },
   { id: 'palette.settings', title: 'Settings: appearance, fonts, font sizes, behaviour', run: () => S().openPalette('settings') },
   { id: 'palette.keys', title: 'Hotkeys: every keyboard shortcut', run: () => S().openPalette('keys') },
@@ -484,6 +504,8 @@ export const commands: Command[] = [
   { id: 'view.topBar', title: 'Show or hide the top bar', keys: ['cmd+shift+b'], run: () => S().updateSettings({ topBar: !S().settings.topBar }) },
   { id: 'editor.toggleSpellcheck', title: 'Spellcheck in notes and files on or off', run: () => { S().updateSettings({ spellcheck: !S().settings.spellcheck }); S().showToast(S().settings.spellcheck ? 'Spellcheck on' : 'Spellcheck off'); } },
   { id: 'view.light', title: 'Light mode on or off', keys: ['cmd+0'], run: () => toggleLight() },
+  { id: 'view.glass', title: 'Liquid glass mode on or off', run: () => { S().updateSettings({ glass: !S().settings.glass }); S().showToast(S().settings.glass ? 'Liquid glass on' : 'Liquid glass off'); } },
+  { id: 'view.transparency', title: 'Window transparency', run: () => S().openPalette('appearance') },
   { id: 'settings.menu', title: 'Open settings', keys: ['cmd+s'], when: () => !editor()?.active, run: () => S().openPalette('settings') },
   { id: 'settings.open', title: 'Open settings file', keys: ['cmd+,'], run: async () => {
     const st = await api.fs.stat(appInfo.settingsFile);
@@ -547,6 +569,7 @@ export function setCommandKeys(id: string, keys?: string[]) {
 }
 
 /** Returns true when a shortcut was handled, so the key never reaches the terminal or editor. */
+const TEXT_KEYS = /^(shift\+)?(cmd\+)?(arrow(up|down|left|right)|[azxcvk]|backspace|delete|enter)$/;
 export function handleShortcut(e: KeyboardEvent, only?: string) {
   // Fn+F (Globe+F) is macOS's own full-screen key; here it does what ⌃⌘F does.
   if (!only && !S().settings.keybindings?.['editor.expand'] && e.code === 'KeyF' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.getModifierState?.('Fn')) {
@@ -554,6 +577,8 @@ export function handleShortcut(e: KeyboardEvent, only?: string) {
   }
   const k = keyOf(e);
   if (!k) return false;
+  // Typing in the AI sidebar keeps the keys a text box needs (⌘← to the line's start, ⌘Z, ⌘K...).
+  if (TEXT_KEYS.test(k) && (e.target as HTMLElement | null)?.closest?.('.agent-panel textarea, .agent-panel input')) return false;
   for (const c of commands) {
     if ((only && only !== c.id) || !commandKeys(c).includes(k)) continue;
     if ((c.when && !c.when()) || (c.keyWhen?.[k] && !c.keyWhen[k]())) continue;

@@ -22,6 +22,8 @@ import { Icon } from './Icons';
 import { tip, Tooltip } from './Tooltip';
 import { Palette } from './Palette';
 import { Sidebar } from './Sidebar';
+import { AgentPanel, agentWidth } from './AgentPanel';
+import { useChat } from '../lib/agent';
 import { Starfield } from './Starfield';
 import { TerminalPane } from './TerminalPane';
 
@@ -95,6 +97,7 @@ export function App() {
     else style.removeProperty('--heading-base');
   }, [settings.sidebarSize, settings.notesSize, settings.headingSize]);
   useEffect(() => { document.documentElement.style.setProperty('--zoom', String(zoom)); }, [zoom]);
+  useEffect(() => { document.documentElement.classList.toggle('is-glass', !!settings.glass); }, [settings.glass]);
   useEffect(() => {
     const r = document.documentElement.style;
     const clamp = (n: number, fallback: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0.15, n)) : fallback);
@@ -122,6 +125,7 @@ export function App() {
         <div className="app-main">
           <Stack />
         </div>
+        <AgentPanel />
       </div>
       <Palette />
       <Toast />
@@ -176,9 +180,12 @@ function TabStrip() {
   const both = live.length > 0 && groups.length > 0;
   const placed = areaRects(both, ratio, side);
   const sideW = sidebar.visible ? sidebar.width : 0;
+  // The AI sidebar on the right takes its width off the panes, so the row's stretches stop where the panes do.
+  const agentW = useChat((c) => (c.open ? agentWidth(c.width) : 0));
+  const mainW = box ? Math.max(1, box.win - sideW - agentW) : 1;
   // With one area above the other, both run the width of the window: the terminals' tabs keep to the start of the
   // row, with the room their blocks need, and the editors' files have the rest.
-  const lead = !box ? 35 : Math.min(50, Math.max(18, (groups.length * 237 + 48) / Math.max(1, box.win - sideW) * 100));
+  const lead = !box ? 35 : Math.min(50, Math.max(18, (groups.length * 237 + 48) / mainW * 100));
   const spans = placed.cut?.dir === 'col' ? { term: { x: 0, w: lead }, editor: { x: lead, w: 100 - lead } } : { term: placed.term, editor: placed.editor };
   const zones: Zone[] = [];
   // The terminals' stretch is always there, so the button for a new terminal is too.
@@ -192,9 +199,10 @@ function TabStrip() {
   }
   zones.sort((a, b) => a.x0 - b.x0);
   // In px along the row: the first stretch starts at the row's start and the last runs to its end, wherever the panes begin and end.
-  const edges = box ? zones.map((z, i) => (i === 0 ? 0 : Math.min(box.width, Math.max(0, sideW + z.x0 / 100 * (box.win - sideW) - box.left)))) : [];
+  const rowEnd = box ? Math.max(0, Math.min(box.width, box.win - agentW - box.left)) : 0;
+  const edges = box ? zones.map((z, i) => (i === 0 ? 0 : Math.min(rowEnd, Math.max(0, sideW + z.x0 / 100 * mainW - box.left)))) : [];
   if (box) {
-    edges.push(box.width);
+    edges.push(agentW ? rowEnd : box.width);
     for (let i = 1; i < zones.length; i++) edges[i] = Math.max(edges[i], edges[i - 1] + ZONE_MIN);
     for (let i = zones.length - 1; i >= 1; i--) edges[i] = Math.min(edges[i], edges[i + 1] - ZONE_MIN);
   }
@@ -800,6 +808,7 @@ function ViewTools() {
   const file = editor?.kind === 'editor' && show !== 'terminal' ? editor.files.find((f) => f.path === editor.active) : null;
   const note = file && isMarkdown(file.path) ? file : null;
   const both = many > 0 && terms > 0;
+  const agentOpen = useChat((c) => c.open);
   const eds = `editor${many > 1 ? 's' : ''}`;
   const label = show === 'both' ? (focus === 'editor' ? `Expand the ${eds}` : 'Expand the terminals')
     : !both ? (many ? `Open a terminal beside the ${eds}` : 'Open a page beside the terminals')
@@ -816,6 +825,7 @@ function ViewTools() {
       {show === 'both' && <button className="top-btn" {...tip('Switch displays', 'editor.swapSide')} onClick={() => runCommand('editor.swapSide')}><Icon name="swap" size={15} /></button>}
       <button className="top-btn view-graph" {...tip('Graph of notes', 'graph.open')} onClick={() => runCommand('graph.open')}><Icon name="graph" size={15} /></button>
       <button className="top-btn view-full" {...tip(label, 'editor.expand')} onClick={() => runCommand('editor.expand')}><Icon name={show === 'both' ? 'expand' : 'collapse'} size={15} /></button>
+      <button className={`top-btn view-agent${agentOpen ? ' is-on' : ''}`} {...tip('AI sidebar', 'agent.toggle')} onClick={() => runCommand('agent.toggle')}><Icon name="agent" size={15} /></button>
     </div>
   );
 }
@@ -1080,6 +1090,8 @@ function UpdateNotice() {
   const [pending, setPending] = useState<'reload' | 'relaunch' | null>(null);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** When the source had last changed as the notice was dismissed: a newer change brings it back. */
+  const dismissedAt = useRef(0);
   useEffect(() => {
     let live = true;
     const look = async () => {
@@ -1087,6 +1099,7 @@ function UpdateNotice() {
       const status = await api.app.checkUpdate().catch(() => null);
       if (!live || !status || status === 'busy') return;
       setPending(status === 'reload' || status === 'relaunch' ? status : null);
+      if (dismissedAt.current && (await api.app.sourceAt?.().catch(() => 0) ?? 0) > dismissedAt.current) { dismissedAt.current = 0; setHidden(false); }
     };
     void look();
     const timer = window.setInterval(look, UPDATE_POLL);
@@ -1102,7 +1115,7 @@ function UpdateNotice() {
       <span className="update-dot" />
       <span>Astrolabe has been updated</span>
       <button className="update-go" disabled={busy} onClick={go}>{relaunch ? 'Relaunch' : 'Reload'}</button>
-      <button className="update-x" aria-label="Dismiss" onClick={() => setHidden(true)}><Icon name="x" size={11} /></button>
+      <button className="update-x" aria-label="Dismiss" onClick={async () => { setHidden(true); dismissedAt.current = (await api.app.sourceAt?.().catch(() => 0)) || Date.now(); }}><Icon name="x" size={11} /></button>
     </div>
   );
 }

@@ -1,9 +1,11 @@
-// Asking an agent about a passage of a note (AskBox in EditorPane.tsx). The question goes to the agent command-line
-// program last started in any terminal of this app (Claude Code, Codex, Gemini...), run in a new terminal tab beside
-// the note, so the answer, and any follow-up, happens in the terminal like any other session with it.
+// Asking an agent about a passage of a note (AskBox in EditorPane.tsx). The question and the passage go to the AI
+// sidebar's conversation (agent.ts), with the provider chosen there, so each question carries on the conversation
+// rather than starting a new one. This file also keeps track of the agent program last started in a terminal, which
+// is the sidebar's first choice of provider, and runs commands in a new terminal tab (signing in to a provider).
 
 import { appInfo, basename, dirname, tildify } from './api';
 import { getSession } from './termSession';
+import { send, setOpen } from './agent';
 import { appName, projectRoot, startDir, TermPane, useStore } from './store';
 
 /** How each known agent program takes a first message, and which of the words it was started with are worth keeping
@@ -14,6 +16,7 @@ const AGENTS: Record<string, Agent> = {
   codex: { prompt: (q) => [q], keep: ['--model', '-m', '--profile', '-p'] },
   'cursor-agent': { prompt: (q) => [q], keep: ['--model', '-m'] },
   gemini: { prompt: (q) => ['-i', q], keep: ['--model', '-m'] },
+  agy: { prompt: (q) => ['-i', q], keep: ['--model', '--mode'] },
   qwen: { prompt: (q) => ['-i', q], keep: ['--model', '-m'] },
   copilot: { prompt: (q) => ['-i', q], keep: ['--model'] },
   opencode: { prompt: (q) => ['--prompt', q], keep: ['--model', '-m'] },
@@ -90,28 +93,25 @@ export function commandFor(agent: Chosen, text: string) {
   return [...agent.words, ...ask.map(quote)].join(' ');
 }
 
-/** Where the agent runs: the project the note belongs to when a terminal already works in it, else the note's folder. */
-function whereFor(path: string) {
-  const root = projectRoot();
-  return root && root !== appInfo.home && path.startsWith(root + '/') ? root : dirname(path) || startDir();
+/** Asks about a passage in the AI sidebar, opening it if it is closed. The keyboard stays in the note. */
+export function askAgent(question: string, passage: string, path: string, lines?: [number, number]) {
+  setOpen(true);
+  void send(question, { passage, path, lines });
 }
 
-/** Opens a terminal tab beside the note and asks the agent there. The keyboard stays in the note. */
-export function askAgent(question: string, passage: string, path: string, lines?: [number, number]) {
-  const agent = lastAgent();
-  const cmd = commandFor(agent, message(question, passage, path, lines));
+/** Opens a terminal tab in `cwd` and runs `cmd` there once its shell is up. */
+export function runInNewTab(cmd: string, cwd?: string, stay = false) {
   const store = useStore.getState();
-  const tab = store.newTab(whereFor(path), { stay: true });
+  const tab = store.newTab(cwd ?? startDir(), { stay });
   const root = useStore.getState().tabs.find((t) => t.id === tab)?.root;
   const pane = root?.type === 'leaf' ? root.pane : null;
-  if (!pane) return agent;
+  if (!pane) return;
   // The new shell takes a moment to come up: the command is sent at its first prompt.
   const started = Date.now();
-  const send = () => {
+  const go = () => {
     const session = getSession(pane);
     if (session && session.state === 'prompt') { session.run(cmd); return; }
-    if (Date.now() - started < 15000) window.setTimeout(send, 60);
+    if (Date.now() - started < 15000) window.setTimeout(go, 60);
   };
-  send();
-  return agent;
+  go();
 }

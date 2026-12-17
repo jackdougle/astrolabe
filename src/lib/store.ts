@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { api, appInfo, basename, tildify } from './api';
 import { carried, carry, hasCarried } from './handoff';
-import { addLeaf, addNode, Edge, editorHeaderColumns, keepLeaves, LayoutNode, leaves, moveLeaf, opposite, putBack, removeLeaf, replaceLeaf, setRatio, Spot, spotOf } from './layout';
+import { addLeaf, addNode, Edge, editorHeaderColumns, evenOut, keepLeaves, LayoutNode, leaves, moveLeaf, opposite, putBack, removeLeaf, replaceLeaf, setRatio, Spot, spotOf } from './layout';
 import { exitDelay } from './motion';
 import { bus, markMoving } from './panes';
 import { applyTheme, getTheme } from './themes';
@@ -50,7 +50,7 @@ export const EDITORS = 'editors';
 /** The editor area: how its editors are arranged (null while no file is open), and the one that has, or last had, the keyboard. */
 export interface EditorArea { root: LayoutNode | null; active: string; maximized: boolean }
 export type SidebarView = 'files' | 'search';
-export type PaletteMode = 'commands' | 'files' | 'history' | 'themes' | 'fonts-notes' | 'fonts-headings' | 'fonts-code' | 'settings' | 'appearance' | 'fonts' | 'behaviour' | 'keys';
+export type PaletteMode = 'commands' | 'files' | 'history' | 'themes' | 'fonts-notes' | 'fonts-headings' | 'fonts-code' | 'fonts-agent' | 'settings' | 'appearance' | 'fonts' | 'behaviour' | 'keys';
 
 export interface Settings {
   theme: string; zoom: number;
@@ -76,6 +76,8 @@ export interface Settings {
   notesFont: string;
   /** Google Fonts family for headings in rendered notes; empty means the bundled Literata. */
   headingFont: string;
+  /** Google Fonts family for the AI sidebar's conversation; empty means the interface's own sans (Instrument Sans). */
+  agentFont: string;
   /** No longer read: lines always wrap, since nothing scrolls sideways. Kept so that old settings files still load. */
   wordWrap: boolean;
   smoothCaret: boolean;
@@ -85,6 +87,8 @@ export interface Settings {
   startDirectory: string;
   /** Faint constellation lines behind everything. */
   starfield: boolean;
+  /** Liquid glass mode: everything a bit more see-through, softer lines, glass on tabs and floating boxes. */
+  glass: boolean;
   /** The row of tabs along the top of the window (⇧⌘B shows or hides it). */
   topBar: boolean;
   /** The file's name shown at the top of a rendered note (click it to rename the file). */
@@ -114,14 +118,16 @@ export interface Settings {
   reviewChanges: boolean;
   /** Notes print (⌘P) in the app's theme instead of black on white. */
   printInTheme: boolean;
+  /** A new terminal makes every terminal in its tab the same size (off: it takes half of the one it was opened from). */
+  evenSplits: boolean;
   /** How far a scroll gesture moves, as a multiple of the system's own distance. Applies to terminals, the editor, notes and the navigator. */
   scrollSpeed: number;
   /** Which side of the terminals the code and notes editor sits on. */
   editorSide: Edge;
 }
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'meridian', themeBefore: '', accentColor: '#7A8FA8', keybindings: {}, zoom: 1, fontSize: 12.5, notesSize: 1, headingSize: null, sidebarSize: 12.67, fontWeight: 600, outputWeight: 500, fontFamily: '', notesFont: '', headingFont: '',
-  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, starfield: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
+  theme: 'meridian', themeBefore: '', accentColor: '#7A8FA8', keybindings: {}, zoom: 1, fontSize: 12.5, notesSize: 1, headingSize: null, sidebarSize: 12.67, fontWeight: 600, outputWeight: 500, fontFamily: '', notesFont: '', headingFont: '', agentFont: '',
+  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, evenSplits: true, starfield: true, glass: false, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
   prompt: 'shell', opacityFocused: 0.95, opacityUnfocused: 0.89,
   chromeOpacityFocused: 1, chromeOpacityUnfocused: 0.94, scrollSpeed: 2.5, editorSide: 'right',
 };
@@ -514,7 +520,8 @@ export const useStore = create<State>((set, get) => ({
     if (!tab) { get().newTab(s.termCwd ?? undefined); return; }
     const from = s.panes[tab.activePane];
     const pane = makeTerm(from?.kind === 'terminal' ? from.cwd : appInfo.home);
-    const root = replaceLeaf(tab.root, tab.activePane, (leaf) => ({ type: 'split', id: uid('s'), dir, ratio: 0.5, a: leaf, b: { type: 'leaf', pane: pane.id } }));
+    const cut = replaceLeaf(tab.root, tab.activePane, (leaf) => ({ type: 'split', id: uid('s'), dir, ratio: 0.5, a: leaf, b: { type: 'leaf', pane: pane.id } }));
+    const root = s.settings.evenSplits ? evenOut(cut, (id) => id === pane.id || (!!s.panes[id] && !isHidden(s.panes[id]) && !s.leaving[id])) : cut;
     set({
       panes: { ...s.panes, [pane.id]: pane }, focus: 'terminal', areas: s.focus === 'editor' ? { ...s.areas, full: false } : s.areas,
       tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, root, activePane: pane.id, maximized: false } : t)),

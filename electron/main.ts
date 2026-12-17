@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installZshIntegration, shellEnv, stripSessionMarkers } from './shell';
+import { checkProvider, isProvider, startTurn, stopTurn, stopTurnsOf } from './agents';
 
 // Before anything is spawned: never carry a launching agent session's markers into this app's children.
 stripSessionMarkers(process.env);
@@ -1064,6 +1065,22 @@ async function printPreview(sender: WebContents, name: string) {
 
 function registerIpc() {
   const ipcMain = guarded; // every handler below goes through the check above
+  // The AI sidebar (electron/agents.ts): each message runs the provider's own program once, resuming its session.
+  // ASTROLABE_AGENT_PATH (tests) puts stand-in agent programs first.
+  const agentEnv = { path: () => (process.env.ASTROLABE_AGENT_PATH ? `${process.env.ASTROLABE_AGENT_PATH}:` : '') + userPath, base: () => { const env = stripSessionMarkers({ ...process.env }); for (const k of Object.keys(env)) if (k.startsWith('ELECTRON_') || k === 'NODE_OPTIONS' || k === 'ASTROLABE_NONCE') delete env[k]; return env; } };
+  const watchedForTurns = new WeakSet<WebContents>();
+  ipcMain.handle('agent:check', async (_e, provider: unknown) => { await userPathReady; return isProvider(provider) ? checkProvider(provider, agentEnv) : null; });
+  ipcMain.handle('agent:send', async (e, turnId: unknown, spec: any) => {
+    if (typeof turnId !== 'string' || !/^[\w-]{1,64}$/.test(turnId) || !spec || !isProvider(spec.provider) || typeof spec.prompt !== 'string' || !spec.prompt.trim() || spec.prompt.length > 500_000) return false;
+    if (spec.session != null && (typeof spec.session !== 'string' || !/^[\w.:-]{1,128}$/.test(spec.session))) return false;
+    let cwd = typeof spec.cwd === 'string' ? expandHome(spec.cwd) : os.homedir();
+    try { if (!fs.statSync(cwd).isDirectory()) cwd = os.homedir(); } catch { cwd = os.homedir(); }
+    await userPathReady;
+    if (!watchedForTurns.has(e.sender)) { watchedForTurns.add(e.sender); e.sender.once('destroyed', () => stopTurnsOf(e.sender)); }
+    startTurn(e.sender, turnId, { provider: spec.provider, prompt: spec.prompt, cwd, session: spec.session || undefined, edit: !!spec.edit, model: typeof spec.model === 'string' && /^[\w.:\-/]+$/.test(spec.model) ? spec.model : undefined }, agentEnv);
+    return true;
+  });
+  ipcMain.on('agent:stop', (_e, turnId: unknown) => { if (typeof turnId === 'string') stopTurn(turnId); });
   ipcMain.on('editor:activeFile', (event, file: unknown) => {
     if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file))) return;
     const target = contextFile(event.sender.id);
@@ -1194,6 +1211,8 @@ function registerIpc() {
   ipcMain.handle('print:preview', (e, name: unknown) => printPreview(e.sender, typeof name === 'string' ? name : 'Note').catch((err) => ({ ok: false, error: String(err?.message ?? err) })));
   ipcMain.handle('link:preview', (_e, address: unknown) => (typeof address === 'string' && address.length < 4096 ? linkPreview(address) : {}));
   ipcMain.handle('app:checkUpdate', () => checkUpdate());
+  // When the source last changed, so a dismissed update notice comes back for a newer change.
+  ipcMain.handle('app:sourceAt', async () => { const s = buildStamp(); return s ? Math.max(0, ...(await Promise.all([...UI_PARTS, ...MAIN_PARTS].map((p) => newestMtime(path.join(s.source, p)))))) : 0; });
   ipcMain.handle('app:installUpdate', (e, running: number) => installUpdate(BrowserWindow.fromWebContents(e.sender), Number(running) || 0));
   ipcMain.handle('app:takeHandoff', (e) => handoffs.get(e.sender.id) ?? null);
   ipcMain.handle('app:takeOutsideFiles', () => outsideFiles.splice(0));

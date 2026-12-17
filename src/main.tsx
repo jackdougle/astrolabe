@@ -17,7 +17,7 @@ import '@xterm/xterm/css/xterm.css';
 import './styles.css';
 import { api, loadAppInfo } from './lib/api';
 import { carried, loadHandoff, markLive, resumed } from './lib/handoff';
-import { applyHeadingFont, applyNotesFont, loadGoogleFont } from './lib/fonts';
+import { applyAgentFont, applyHeadingFont, applyNotesFont, loadGoogleFont } from './lib/fonts';
 import { useStore } from './lib/store';
 import { watchPops } from './lib/popfade';
 import './lib/untitled'; // empty untitled notes are cleared away once you are off them
@@ -53,11 +53,12 @@ async function boot() {
   publishFile(useStore.getState());
   useStore.subscribe(publishFile);
   // Saved Google Fonts: wait briefly so the first paint uses them, but never hold the app up offline.
-  const { fontFamily, notesFont, headingFont } = useStore.getState().settings;
-  const wanted = [fontFamily, notesFont, headingFont].filter(Boolean).map((f) => loadGoogleFont(f));
+  const { fontFamily, notesFont, headingFont, agentFont } = useStore.getState().settings;
+  const wanted = [fontFamily, notesFont, headingFont, agentFont].filter(Boolean).map((f) => loadGoogleFont(f));
   if (wanted.length) await Promise.race([Promise.all(wanted), new Promise((r) => setTimeout(r, 1500))]);
   applyNotesFont(notesFont);
   applyHeadingFont(headingFont);
+  applyAgentFont(agentFont ?? '');
   // If the terminal font arrives after the first paint, have every terminal measure it again.
   if (fontFamily) loadGoogleFont(fontFamily).then(() => import('./lib/termSession').then((m) => m.allSessions().forEach((s) => s.applyAppearance())));
   const { App } = await import('./components/App');

@@ -5,6 +5,10 @@ const P: Record<string, ReactNode> = {
   plus: <path d="M8 3.5v9M3.5 8h9" />,
   graph: <><circle cx="4" cy="11.6" r="1.6" /><circle cx="12.2" cy="11" r="1.6" /><circle cx="8.4" cy="4.3" r="1.8" /><path d="M4.9 10.2l2.5-4.2M9.3 5.9l2.1 3.6M5.6 11.5l5-.4" /></>,
   x: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
+  // The AI sidebar: a panel on the right with a four-point spark in it.
+  agent: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M9.5 3v10" /><path d="M5.6 5.6c.25 1.2.55 1.5 1.75 1.75-1.2.25-1.5.55-1.75 1.75-.25-1.2-.55-1.5-1.75-1.75 1.2-.25 1.5-.55 1.75-1.75z" /></>,
+  send: <path d="M8 13V3.5M4 7.3 8 3.3l4 4" />,
+  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1.2" />,
   // A page under a magnifier: open a file by its name.
   quickOpen: <><path d="M12 6.6V5.5l-3-3H4.5a.5.5 0 0 0-.5.5v10a.5.5 0 0 0 .5.5h2.2" /><path d="M9 2.5v3h3" /><circle cx="10" cy="10.4" r="2.3" /><path d="M11.7 12.1l1.9 1.9" /></>,
   // A page with a pencil across its corner: a new note.
@@ -13,6 +17,7 @@ const P: Record<string, ReactNode> = {
   files: <><path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.2 1.5h4.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" /></>,
   search: <><circle cx="7" cy="7" r="3.8" /><path d="M10 10l3.2 3.2" /></>,
   chevron: <path d="M6 4l4 4-4 4" />,
+  check: <path d="M3.5 8.5l3 3 6-7" />,
   splitRight: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M8 3v10" /></>,
   splitDown: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M2.5 8h11" /></>,
   sidebar: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M6 3v10" /></>,
@@ -43,11 +48,13 @@ const P: Record<string, ReactNode> = {
 
 /** Logos that are a solid square: drawn a little smaller, so they weigh the same as the others in a row of tabs. */
 const BLOCK = new Set(['langJs', 'langTs']);
+/** Logos with holes cut by overlapping parts of one shape (drawn even-odd). */
+const HOLES = new Set(['agentClaude', 'agentCodex', 'agentAntigravity', 'agentCursor']);
 /** One of the line icons above, or a language's logo. */
 export function Icon({ name, size = 14 }: { name: keyof typeof P | string; size?: number }) {
   return (
     <svg className="ico" viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {LOGOS[name] ? <path d={LOGOS[name]} transform={BLOCK.has(name) ? 'translate(0.8 0.8) scale(0.6)' : 'scale(0.6667)'} fill="currentColor" stroke="none" /> : P[name]}
+      {LOGOS[name] ? <path d={LOGOS[name]} transform={BLOCK.has(name) ? 'translate(0.8 0.8) scale(0.6)' : 'scale(0.6667)'} fill="currentColor" fillRule={HOLES.has(name) ? 'evenodd' : undefined} stroke="none" /> : P[name]}
     </svg>
   );
 }
