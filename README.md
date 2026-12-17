@@ -13,7 +13,7 @@ npm run icon                 # redraw the app icon
 
 Settings live in `~/.astrolabe/settings.json`. ⌘, opens the file, and the gear at the bottom of the navigator has the common ones (themes, fonts, sizes, behaviour).
 
-The bar at the bottom of the navigator stays the same whatever the navigator shows: files, search, command palette and settings, centred on one line (a narrow navigator splits them evenly over two). The button that shows and hides the navigator is always at the left end of the top row, beside the window's own buttons. The list of files keeps itself up to date (it is read again every two seconds, and by ⌘R), so there is no reload button. The graph's button is with the view buttons at the top right, and the hotkeys are listed under Settings.
+The bar at the bottom of the navigator stays the same whatever the navigator shows: files, search, command palette and settings, centred on one line (a narrow navigator splits them evenly over two). The button that shows and hides the navigator is always at the left end of the top row, beside the window's own buttons. The list of files keeps itself up to date (it is read again every two seconds), so there is no reload button. The graph's button is with the view buttons at the top right, and the hotkeys are listed under Settings.
 
 ## The terminal
 
@@ -68,7 +68,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘E, ⌘\ | Show or hide the editors, split the editor |
 | ⌃⌘F, ⌃⌘S, ⇧⌘↩ | Fill the window with one area, swap sides, maximize a pane |
 | ⌘G | The graph |
-| ⌃⌘I | AI sidebar. With text selected in a note, it comes along to ask about |
+| ⌘R | AI sidebar. With text selected in a note, it comes along to ask about |
 | ⇧⌘B | Hide or show the top bar (the window's buttons go with it) |
 | ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom) |
 | ⇧⌘R | Markdown rendered or raw (lines always wrap; nothing scrolls sideways) |
@@ -110,9 +110,9 @@ Settings > Behaviour turns the marks off. Then changes just appear, still merged
 
 ## The AI sidebar
 
-⌃⌘I (or the button at the far top right) opens a conversation with an agent along the right of the window, 35% of the editors' width each time it opens; drag its edge for another. The logos at its top pick Claude Code, Codex, Antigravity or Cursor. Under the text box is the agent's model: click it for a list to pick from, or press ⇧⇥ in the box for the next one. Claude Code's list is fixed (Fable, Opus, Sonnet, Haiku); Codex's comes from its own cache and config, Cursor's from `cursor-agent --list-models`; Antigravity has only its default. Each runs as the program you already have installed (`claude`, `codex`, `agy`, `cursor-agent`), so it uses whatever subscription that program is signed in with. Signed in, nothing is said. If not, a note says you can log in and offers to do it in a new terminal tab.
+⌘R (or ⌃⌘I, or the button at the far top right) opens a conversation with an agent along the right of the window, 35% of the editors' width each time it opens; drag its edge for another. The logos at its top pick Claude Code, Codex, Antigravity or Cursor. Under the text box is the agent's model: click it for a list to pick from, or press ⇧⇥ in the box for the next one. Claude Code's list is fixed (Fable, Opus, Sonnet, Haiku); Codex's from `codex debug models`, Cursor's from `cursor-agent --list-models`; Antigravity's from `agy models`. The list has every agent's models, so picking another agent's switches to it; type to narrow it. Each runs as the program you already have installed (`claude`, `codex`, `agy`, `cursor-agent`), so it uses whatever subscription that program is signed in with. Signed in, nothing is said. If not, a note says you can log in and offers to do it in a new terminal tab.
 
-The conversation carries on when you switch agent. Each message resumes that agent's own session, and an agent that missed part of the conversation is handed that part first. Select text in a note and ⌥↩ (or click the box under it) to ask about it: the passage and your question go into the same conversation. ⌃⌘I with text selected attaches it to the box in the sidebar instead.
+The conversation carries on when you switch agent. Each message resumes that agent's own session, and an agent that missed part of the conversation is handed that part first. Select text in a note and ⌥↩ (or click the box under it) to ask about it: the passage and your question go into the same conversation. ⌘R with text selected attaches it to the box in the sidebar instead.
 
 "Edit", under the text box beside the model, lets the agent change files, which show up in an open file as changes to accept or reject. Click it for read only. The text is 2.5 points smaller than a note's, in the interface's sans; Settings, Fonts has "AI sidebar font".
 
@@ -120,7 +120,7 @@ While an agent works, its logo pulses in its own colours, "Thinking" shimmers in
 
 ## Transparency and liquid glass
 
-Settings > Appearance has a Transparency slider (0–70%) for how much of the desktop shows through the window, and Liquid glass mode. Glass makes everything a little more see-through, editors included. It also turns lines into soft light that fades at the ends, and puts the front tabs, the palette and pop-ups behind frosted glass with a lit top edge. Light themes stay solid unless glass is on. Both are in the palette too ("Window transparency", "Liquid glass mode").
+Settings > Appearance has a Transparency slider (0–70%) for how much of the desktop shows through the window, and Liquid glass mode. Past 10%, and always in glass mode, the window blurs the desktop with macOS's clear HUD glass rather than its usual grey, so it gets clearer without the theme's colour going grey. Glass makes everything a little more see-through, editors included. It also turns lines into soft light that fades at the ends, and puts the palette and pop-ups behind frosted glass with a lit top edge. A terminal's tab is always the colour of its terminal. Light themes stay solid unless glass is on. Both are in the palette too ("Window transparency", "Liquid glass mode").
 
 
 

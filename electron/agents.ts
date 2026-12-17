@@ -103,12 +103,12 @@ const PROVIDERS: Record<ProviderId, Provider> = {
     status: { args: ['login', 'status'], signedIn: (code, out) => code === 0 && !/not logged in/i.test(out) },
     login: 'codex login',
     install: 'npm install -g @openai/codex',
-    models: async () => codexModels(),
+    models: (where, env) => codexModels(where, env),
   },
   antigravity: {
     bin: 'agy',
     // Plan mode is Antigravity's way of not changing files.
-    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--mode', s.edit ? 'accept-edits' : 'plan', ...(s.session ? ['--conversation', s.session] : [])],
+    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--mode', s.edit ? 'accept-edits' : 'plan', ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--conversation', s.session] : [])],
     read: (m, emit, turn) => {
       if (m.event === 'init' && m.conversation_id) emit({ t: 'session', id: m.conversation_id });
       else if (m.event === 'step_update') {
@@ -124,6 +124,7 @@ const PROVIDERS: Record<ProviderId, Provider> = {
     status: null,
     login: 'agy',
     install: 'Install Antigravity from antigravity.google, then run its "install" command to put agy on your PATH',
+    models: (where, env) => agyModels(where, env),
   },
   cursor: {
     bin: 'cursor-agent',
@@ -153,25 +154,45 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   },
 };
 
-/** Codex keeps the models it offers in a cache file it refreshes itself; its config may name one more. */
-function codexModels(): Model[] {
+/** Runs a program and gives back what it printed, or '' if it failed. */
+function outputOf(where: string, args: string[], env: Env): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(where, args, { env: { ...env.base(), PATH: env.path(), NO_COLOR: '1' }, timeout: 15000, maxBuffer: 8 << 20 }, (err, out) => resolve(err ? '' : String(out)));
+  });
+}
+
+/** Codex prints its model catalog as JSON with `codex debug models` ({ models: [{ slug, display_name, visibility }] });
+ *  if that fails, the cache file it keeps of the same list. Its config may name one more. */
+async function codexModels(where: string, env: Env): Promise<Model[]> {
   const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
   const found: Model[] = [];
   const add = (id: unknown, name?: unknown) => {
     if (typeof id === 'string' && /^[\w.:\-/]+$/.test(id) && !found.some((m) => m.id === id)) found.push({ id, name: typeof name === 'string' && name.trim() ? name.trim() : id });
   };
-  try {
-    const cache = JSON.parse(fs.readFileSync(path.join(home, 'models_cache.json'), 'utf8'));
-    const list: any[] = Array.isArray(cache) ? cache : cache?.models ?? cache?.data ?? [];
+  const take = (text: string) => {
+    const cat = JSON.parse(text);
+    const list: any[] = Array.isArray(cat) ? cat : cat?.models ?? cat?.data ?? [];
     for (const m of list) {
       if (!m || typeof m !== 'object' || m.visibility === 'hide' || m.hidden) continue;
       add(m.slug ?? m.id ?? m.model, m.display_name ?? m.name);
     }
-  } catch { /* no cache yet */ }
+  };
+  try { take(await outputOf(where, ['debug', 'models'], env)); } catch { /* older Codex: no such command */ }
+  if (!found.length) try { take(fs.readFileSync(path.join(home, 'models_cache.json'), 'utf8')); } catch { /* no cache yet */ }
   try {
     const set = /^\s*model\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(home, 'config.toml'), 'utf8'));
     if (set) add(set[1]);
   } catch {}
+  return found;
+}
+
+/** Antigravity's `agy models` prints one model per line as "id<TAB>Name", after a "Fetching…" line. */
+async function agyModels(where: string, env: Env): Promise<Model[]> {
+  const found: Model[] = [];
+  for (const raw of (await outputOf(where, ['models'], env)).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n')) {
+    const m = /^([a-z0-9][\w.\-]*)\t+(.+?)\s*$/i.exec(raw);
+    if (m && !found.some((f) => f.id === m[1])) found.push({ id: m[1], name: m[2] });
+  }
   return found;
 }
 

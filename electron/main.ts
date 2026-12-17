@@ -1359,6 +1359,14 @@ function registerIpc() {
   }));
   ipcMain.on('app:closeWindow', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
   ipcMain.on('win:buttons', (e, show: boolean) => { if (process.platform === 'darwin') BrowserWindow.fromWebContents(e.sender)?.setWindowButtonVisibility(!!show); });
+  // The blur behind the window: macOS's 'under-window' material normally; liquid glass mode asks for a clearer one,
+  // or none (the desktop shows through sharp, tinted only by the page).
+  const MATERIALS = new Set(['under-window', 'hud', 'fullscreen-ui', 'popover', 'menu', 'sidebar', 'window', 'sheet', 'header', 'titlebar', 'tooltip', 'content', 'under-page', 'selection']);
+  ipcMain.on('win:material', (e, name: string | null) => {
+    if (process.platform !== 'darwin') return;
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (win && !win.isDestroyed()) win.setVibrancy(name && MATERIALS.has(name) ? (name as any) : null);
+  });
   ipcMain.on('clipboard:write', (_e, text: string) => clipboard.writeText(text));
   ipcMain.handle('clipboard:read', () => clipboard.readText());
 }

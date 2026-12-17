@@ -437,7 +437,7 @@ export const commands: Command[] = [
   // ⌘L everywhere. ⌘B too, except in a rendered note, where it makes the text bold (Milkdown's own key).
   { id: 'sidebar.toggle', title: 'Show or hide the file navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
   // The AI sidebar on the right (agent.ts). Opening it with text selected in a note brings that passage along.
-  { id: 'agent.toggle', title: 'Show or hide the AI sidebar', keys: ['ctrl+cmd+i'], run: () => {
+  { id: 'agent.toggle', title: 'Show or hide the AI sidebar', keys: ['cmd+r', 'ctrl+cmd+i'], run: () => {
     const chat = agentChat();
     const inPanel = !!(document.activeElement as HTMLElement | null)?.closest?.('.agent-panel');
     if (chat.open && inPanel) { setAgentOpen(false); refocus(); return; }

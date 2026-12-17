@@ -131,7 +131,7 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
     toNote();
   };
 
-  // ⌃⌘I with text selected in this note takes the passage to the AI sidebar, to ask about it there.
+  // ⌘R (or ⌃⌘I) with text selected in this note takes the passage to the AI sidebar, to ask about it there.
   useEffect(() => {
     const grab = () => {
       if (!active) return;

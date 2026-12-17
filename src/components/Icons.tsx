@@ -18,6 +18,7 @@ const P: Record<string, ReactNode> = {
   search: <><circle cx="7" cy="7" r="3.8" /><path d="M10 10l3.2 3.2" /></>,
   chevron: <path d="M6 4l4 4-4 4" />,
   check: <path d="M3.5 8.5l3 3 6-7" />,
+  bolt: <path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z" />,
   splitRight: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M8 3v10" /></>,
   splitDown: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M2.5 8h11" /></>,
   sidebar: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M6 3v10" /></>,

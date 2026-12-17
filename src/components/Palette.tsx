@@ -94,7 +94,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
   };
   const go = (next: PaletteMode) => { revertPreview(); setMode(next); setQuery(''); };
   const back = () => { const parent = PARENT[mode]; if (parent) go(parent); else close(); };
-  const flip = (key: 'wordWrap' | 'smoothCaret' | 'spellcheck' | 'restoreSession' | 'previewTabs' | 'reviewChanges' | 'printInTheme' | 'evenSplits' | 'starfield' | 'glass' | 'noteTitle' | 'titleWires') => {
+  const flip = (key: 'wordWrap' | 'smoothCaret' | 'spellcheck' | 'restoreSession' | 'previewTabs' | 'reviewChanges' | 'printInTheme' | 'evenSplits' | 'starfield' | 'glass' | 'autoUpdate' | 'noteTitle' | 'titleWires') => {
     const patch: Partial<Settings> = { [key]: !useStore.getState().settings[key] };
     useStore.getState().updateSettings(patch);
   };
@@ -166,6 +166,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
         { key: 'review', label: 'Mark changes made from outside, to accept or reject', detail: on(settings.reviewChanges), run: () => flip('reviewChanges') },
         { key: 'printtheme', label: 'Print notes in the app\'s theme (off: black on white)', detail: on(settings.printInTheme), run: () => flip('printInTheme') },
         { key: 'evensplit', label: 'New terminals make every terminal in the tab the same size (off: halve the one in front)', detail: on(settings.evenSplits), run: () => flip('evenSplits') },
+        { key: 'autoupdate', label: 'Update by itself when Astrolabe\'s source changes (relaunches still ask)', detail: on(settings.autoUpdate !== false), run: () => flip('autoUpdate') },
         { key: 'restore', label: 'Reopen last session on launch', detail: on(settings.restoreSession), run: () => flip('restoreSession') },
         { key: 'scroll', label: `Scroll speed ${settings.scrollSpeed}×`, detail: `click for ${next}×`, run: () => useStore.getState().updateSettings({ scrollSpeed: next }) },
       ]);

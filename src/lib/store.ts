@@ -89,6 +89,9 @@ export interface Settings {
   starfield: boolean;
   /** Liquid glass mode: everything a bit more see-through, softer lines, glass on tabs and floating boxes. */
   glass: boolean;
+  /** When the source folder's interface changes, every window reloads by itself (shells keep running). Changes that
+   *  need a relaunch still wait for the notice. */
+  autoUpdate: boolean;
   /** The row of tabs along the top of the window (⇧⌘B shows or hides it). */
   topBar: boolean;
   /** The file's name shown at the top of a rendered note (click it to rename the file). */
@@ -127,7 +130,7 @@ export interface Settings {
 }
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'meridian', themeBefore: '', accentColor: '#7A8FA8', keybindings: {}, zoom: 1, fontSize: 12.5, notesSize: 1, headingSize: null, sidebarSize: 12.67, fontWeight: 600, outputWeight: 500, fontFamily: '', notesFont: '', headingFont: '', agentFont: '',
-  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, evenSplits: true, starfield: true, glass: false, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
+  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, evenSplits: true, starfield: true, glass: false, autoUpdate: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
   prompt: 'shell', opacityFocused: 0.95, opacityUnfocused: 0.89,
   chromeOpacityFocused: 1, chromeOpacityUnfocused: 0.94, scrollSpeed: 2.5, editorSide: 'right',
 };

@@ -1067,7 +1067,8 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 
 .agent-log { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px 14px 8px; user-select: text; scrollbar-gutter: stable; }
 .agent-empty { margin: 18% 6px 0; color: var(--faint); text-align: center; }
-.agent-empty p { margin: 0 0 0.7em; }
+.agent-empty p { margin: 0 0 0.5em; }
+.agent-empty-hint { font-size: 11px; color: color-mix(in srgb, var(--faint) 70%, transparent); }
 .agent-msg { margin: 0 0 14px; overflow-wrap: anywhere; }
 .agent-msg.is-user { padding: 7px 11px; border-radius: 9px; background: var(--glass-fill); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4);
   box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px var(--glass-edge); }
@@ -1133,23 +1134,43 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-field.is-busy::before { opacity: 1; animation: ag-spin 2.6s linear infinite; }
 .agent-field:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 .agent-input { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon); }
-.agent-input::placeholder { color: var(--faint); }
+.agent-input::placeholder { color: color-mix(in srgb, var(--faint) 55%, transparent); }
 /* Under the text, inside the same box: Edit and the model on the left, send on the right. */
 .agent-bar { display: flex; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--faint); }
 .agent-edit, .agent-model { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-edit:hover, .agent-model:hover, .agent-model.is-open { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .agent-model-wrap { position: relative; min-width: 0; display: flex; }
+/* Effort and speed of the chosen model, when it comes in several (Cursor, Antigravity). */
+.agent-effort, .agent-fast { flex: none; display: flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
+.agent-effort:hover, .agent-fast:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.agent-effort-bars { display: flex; align-items: flex-end; gap: 1.5px; height: 9px; }
+.agent-effort-bars i { width: 2px; border-radius: 1px; background: color-mix(in srgb, currentColor 30%, transparent); transition: background-color 0.2s; }
+.agent-effort-bars i:nth-child(1) { height: 35%; } .agent-effort-bars i:nth-child(2) { height: 50%; } .agent-effort-bars i:nth-child(3) { height: 65%; }
+.agent-effort-bars i:nth-child(4) { height: 80%; } .agent-effort-bars i:nth-child(n+5) { height: 100%; }
+.agent-effort-bars i.is-on { background: var(--ag-1, var(--accent)); }
+.agent-fast.is-on { color: var(--ag-1, var(--accent)); }
+.agent-fast svg { fill: currentColor; stroke: none; }
 .agent-model { max-width: 100%; }
 .agent-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-model svg { flex: none; transform: rotate(-90deg); opacity: 0.7; transition: transform 0.2s var(--ease-out); }
 .agent-model.is-open svg { transform: rotate(90deg); }
 /* The model list opens upward from its button, in glass like the box it sits in. */
-.agent-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; display: flex; flex-direction: column; min-width: 168px; max-width: 260px; max-height: 50vh;
+.agent-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; display: flex; flex-direction: column; min-width: 210px; max-width: 280px; max-height: min(60vh, 520px);
   overflow-y: auto; padding: 4px; border-radius: 10px; outline: 0; border: 1px solid var(--glass-edge);
   background: linear-gradient(to bottom, color-mix(in srgb, #fff 3%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 82%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   box-shadow: inset 0 1px 0 var(--glass-shine), 0 12px 30px -10px var(--glass-drop); transform-origin: 0 100%; animation: counts-in 0.16s var(--ease-out); }
-.agent-menu-head { padding: 3px 8px 4px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.04em; white-space: nowrap; }
+.agent-menu-group { display: flex; flex-direction: column; }
+.agent-menu-group + .agent-menu-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--glass-edge); }
+.agent-menu-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px 3px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.04em; white-space: nowrap; }
+.agent-menu-head svg { color: var(--ag-1); }
+.agent-menu-note { margin-left: auto; font-style: italic; letter-spacing: 0; }
+.agent-menu-find { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 4px; padding: 8px 12px 7px; border: 0; border-bottom: 1px solid var(--glass-edge); outline: 0;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--text); font: inherit; font-size: 12px; border-radius: 10px 10px 0 0; }
+.agent-menu-find::placeholder { color: color-mix(in srgb, var(--faint) 60%, transparent); }
+.agent-menu-none { padding: 6px 8px; color: var(--faint); font-size: 11.5px; }
+.agent-menu-more { padding: 3px 8px 4px; text-align: left; color: var(--faint); font-size: 11px; border-radius: 6px; }
+.agent-menu-more:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .agent-menu-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; text-align: left; color: var(--dim); font-size: 12px; white-space: nowrap; }
 .agent-menu-row.is-hot { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .agent-menu-row.is-on { color: var(--text); }
@@ -1177,7 +1198,7 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 
 /* ---------- Liquid glass mode (Settings › Appearance, or "Liquid glass mode" in the palette) ----------
    The window is a bit more see-through, the editors and the navigator stop being solid, lines turn into soft light
-   that fades out at their ends, and the things that float (tabs in front, the palette, pop-ups, notices) are glass:
+   that fades out at their ends, and the things that float (the palette, pop-ups, notices) are glass:
    a see-through fill that blurs what is behind it, a lit top edge and a soft shadow. The layout does not change. */
 html.is-glass .app {
   --glass-k: 0.86;
@@ -1196,9 +1217,7 @@ html.is-glass :is(.editor-pane, .sidebar-slot) { box-shadow: inset 0 1px 0 var(-
 html.is-glass .divider.is-row::after { background: linear-gradient(to bottom, transparent, var(--g-edge) 14%, var(--g-edge) 86%, transparent); }
 html.is-glass .divider.is-col::after { background: linear-gradient(to right, transparent, var(--g-edge) 14%, var(--g-edge) 86%, transparent); }
 html.is-glass .divider:hover::after, html.is-glass body.is-resizing .divider:active::after { background: var(--accent); }
-html.is-glass .toptab:not(.filetab) { border-radius: 9px; }
-html.is-glass .toptab:not(.filetab).is-active { background: var(--g-fill); box-shadow: inset 0 1px 0 var(--g-shine), inset 0 0 0 1px var(--g-edge); }
-html.is-glass .toptab:not(.filetab).is-shown { background: color-mix(in srgb, var(--surface) 30%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent); }
+/* Terminal tabs get nothing of their own here: a terminal's tab is always the colour of the terminal under it. */
 html.is-glass :is(.palette, .counts-pop, .hidden-pop, .link-box, .toast, .update-notice) {
   background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), var(--g-fill);
   border-color: var(--g-edge); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);

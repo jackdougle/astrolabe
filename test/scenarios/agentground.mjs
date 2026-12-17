@@ -8,7 +8,7 @@ export default async function ({ page, run, work, shot }) {
 
   await run(`cd ${work}`);
   await page.keyboard.press('Meta+o'); await at(400); await page.keyboard.type('plan'); await page.keyboard.press('Enter'); await at(1500);
-  await page.keyboard.press('Control+Meta+i'); await at(800);
+  await page.keyboard.press('Meta+r'); await at(800);
   await page.evaluate(() => {
     const now = Date.now();
     window.__chat.setState({ messages: [
@@ -51,10 +51,10 @@ export default async function ({ page, run, work, shot }) {
   await page.click('.agent-model'); await at(300);
   const menu = await page.evaluate(() => {
     const m = document.querySelector('.agent-menu'); const btn = document.querySelector('.agent-model');
-    return m && { rows: [...m.querySelectorAll('.agent-menu-row')].map((r) => r.textContent), ticked: m.querySelector('.agent-menu-row.is-on')?.textContent, above: m.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top, focus: document.activeElement === m };
+    return m && { rows: [...m.querySelectorAll('.agent-menu-row')].map((r) => r.textContent), ticked: m.querySelector('.agent-menu-row.is-on')?.textContent, above: m.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top, focus: document.activeElement?.classList.contains('agent-menu-find') };
   });
   check('the model button opens a list of models above it', menu && menu.rows.length > 1 && menu.above, JSON.stringify(menu));
-  check('the chosen one is ticked and the list has the keyboard', menu?.ticked === 'Default' && menu?.focus, JSON.stringify(menu));
+  check('the chosen one is ticked and its search box has the keyboard', menu?.ticked === 'Default' && menu?.focus, JSON.stringify(menu));
   await page.screenshot({ path: `${process.env.SHOTS}/agentground-menu.png`, clip });
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await at(300);
   const picked = await page.evaluate(() => ({ menu: !!document.querySelector('.agent-menu'), label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude, focus: document.activeElement?.classList.contains('agent-input') }));
@@ -67,7 +67,51 @@ export default async function ({ page, run, work, shot }) {
   await page.click('.agent-menu-row:nth-of-type(3)'); await at(250);
   const clicked2 = await page.evaluate(() => ({ label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude }));
   check('clicking another model picks that one', clicked2.label === menu?.rows[2] && !!clicked2.model, JSON.stringify(clicked2));
-  await page.click('.agent-model'); await at(200); await page.mouse.click(clip.x + 40, clip.y + 300); await at(200);
+  // Every agent's models are in the same list; picking another agent's switches to that agent.
+  await page.click('.agent-model'); await at(4000);
+  const groups = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-group')].map((g) => ({ head: g.querySelector('.agent-menu-head')?.textContent, n: g.querySelectorAll('.agent-menu-row').length })));
+  console.log('groups', JSON.stringify(groups));
+  check('the list has a section for each agent, this one first', groups.length === 4 && /^Claude Code/.test(groups[0].head), JSON.stringify(groups));
+  check('long sections are cut to 20 with a row for the rest', groups.every((g) => g.n <= 21), JSON.stringify(groups));
+  await page.keyboard.type('opus'); await at(300);
+  const found = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-row')].map((r) => r.textContent));
+  check('typing narrows the list to matching models across agents', found.length > 0 && found.every((t) => /opus/i.test(t)), JSON.stringify(found.slice(0, 8)));
+  await page.keyboard.press('Escape'); await at(200); await page.click('.agent-model'); await at(400);
+  const other = await page.$('.agent-menu-group.tint-codex .agent-menu-row:nth-of-type(2)') ?? await page.$('.agent-menu-group.tint-cursor .agent-menu-row:nth-of-type(2)');
+  if (other) {
+    const want = await other.evaluate((r) => ({ name: r.textContent, agent: r.closest('.agent-menu-group').className.match(/tint-(\w+)/)[1] }));
+    await other.click(); await at(300);
+    const now = await page.evaluate(() => ({ provider: window.__chat.getState().provider, label: document.querySelector('.agent-model-name')?.textContent }));
+    check('picking another agent\'s model switches to that agent and model', now.provider === want.agent && now.label === want.name, JSON.stringify({ want, now }));
+    await page.evaluate(() => window.__chat.setState({ provider: 'claude' })); await at(200);
+  } else check('another agent has models to pick', false, JSON.stringify(groups));
+  // Cursor's variants fold into one model each, with an effort button and a Fast button beside it.
+  const cur = await page.evaluate(() => {
+    const ids = (window.__chat.getState().status.cursor?.models ?? []).map((m) => m.id);
+    const base = ids.map((id) => id.match(/^(.*)-(low|medium|high)$/)).find((m) => m && ids.includes(`${m[1]}-${m[2]}-fast`) && ids.includes(`${m[1]}-high`) && ids.includes(`${m[1]}-low`));
+    return { n: ids.length, id: base?.[0] };
+  });
+  if (cur.id) {
+    await page.evaluate((id) => window.__chat.setState((c) => ({ provider: 'cursor', models: { ...c.models, cursor: id } })), cur.id); await at(300);
+    const ui = await page.evaluate(() => ({ effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast'), model: document.querySelector('.agent-model-name')?.textContent }));
+    check('a Cursor model shows its effort and a Fast button, its name without them', !!ui.effort && ui.fast && !/\b(Low|Medium|High|Fast)\b/.test(ui.model), JSON.stringify(ui));
+    await page.click('.agent-effort'); await at(200);
+    const e1 = await page.evaluate(() => window.__chat.getState().models.cursor);
+    check('the effort button switches to the next effort\'s id', e1 !== cur.id && e1.replace(/-(none|minimal|low|medium|high|xhigh|max)\b/, '') === cur.id.replace(/-(none|minimal|low|medium|high|xhigh|max)\b/, ''), `${cur.id} → ${e1}`);
+    await page.click('.agent-fast'); await at(200);
+    const f1 = await page.evaluate(() => ({ id: window.__chat.getState().models.cursor, on: document.querySelector('.agent-fast')?.classList.contains('is-on') }));
+    check('Fast switches to the fast id of the same effort', f1.id === `${e1}-fast` && f1.on, JSON.stringify(f1));
+    await page.screenshot({ path: `${process.env.SHOTS}/agentground-cursor.png`, clip });
+    await page.click('.agent-model'); await at(400);
+    const cg = await page.evaluate(() => { const g = document.querySelector('.agent-menu-group.tint-cursor'); return { rows: g?.querySelectorAll('.agent-menu-row').length, more: g?.querySelector('.agent-menu-more')?.textContent, first: g?.querySelector('.agent-menu-row')?.textContent }; });
+    check('Cursor\'s section shows 20 or so models and a row for the rest', cg.rows >= 18 && cg.rows <= 21 && /^Show all \d+$/.test(cg.more ?? ''), JSON.stringify(cg));
+    await page.screenshot({ path: `${process.env.SHOTS}/agentground-cursor-menu.png`, clip });
+    await page.keyboard.press('Escape'); await at(200);
+    await page.evaluate(() => window.__chat.setState({ provider: 'claude' })); await at(200);
+  } else check('Cursor lists effort variants to test with', false, JSON.stringify(cur));
+  const ph = await page.evaluate(() => getComputedStyle(document.querySelector('.agent-input'), '::placeholder').color);
+  check('the placeholder is fainter', /\/ 0\.55\)|, 0\.55\)/.test(ph), ph);
+  await page.click('.agent-model'); await at(200); await page.mouse.click(clip.x + clip.width / 2, clip.y + 18); await at(200);
   check('a click elsewhere closes it', !(await page.evaluate(() => !!document.querySelector('.agent-menu'))));
 
   // Working: the logo and word in the agent's colours, a ring running round the box; per agent.

@@ -119,22 +119,103 @@ export function cycleProvider(step = 1) {
 export function modelsOf(provider: ProviderId): Model[] {
   return C().status[provider]?.models ?? [{ id: '', name: 'Default' }];
 }
-export function modelName(provider: ProviderId) {
+
+// ---------- models grouped by variant ----------
+// Cursor and Antigravity list each model once per effort and speed ("gpt-6.2-sol-low-fast", "gemini-4-neon-high").
+// Those are folded into one model whose variants the bar under the box steps through: an effort button and a Fast
+// button, each of which switches to the model id that matches. Other agents' models are each their own group.
+export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_NAMES: Record<string, string> = { '': 'Standard', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+export const effortName = (e: string) => EFFORT_NAMES[e] ?? e;
+const GROUPED: ProviderId[] = ['cursor', 'antigravity'];
+export interface Variant { id: string; effort: string; fast: boolean }
+export interface ModelGroup { key: string; name: string; variants: Variant[] }
+
+function splitId(id: string) {
+  const parts = id.split('-');
+  const effort = parts.find((t) => EFFORTS.includes(t)) ?? '';
+  const fast = parts.includes('fast');
+  return { key: parts.filter((t) => t !== effort && t !== 'fast').join('-'), effort, fast };
+}
+const plainName = (name: string) => name.replace(/\b(None|Minimal|Low|Medium|High|Extra High|XHigh|Max|Fast)\b/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+const groupCache = new WeakMap<Model[], ModelGroup[]>();
+
+/** A provider's models as groups, in the order the provider lists them (its default first). */
+export function groupsOf(provider: ProviderId, models = modelsOf(provider)): ModelGroup[] {
+  if (!GROUPED.includes(provider)) return models.map((m) => ({ key: m.id, name: m.name, variants: [{ id: m.id, effort: '', fast: false }] }));
+  const hit = groupCache.get(models);
+  if (hit) return hit;
+  const out: ModelGroup[] = [];
+  const byKey = new Map<string, ModelGroup>();
+  for (const m of models) {
+    if (!m.id) { out.push({ key: '', name: m.name, variants: [{ id: '', effort: '', fast: false }] }); continue; }
+    const { key, effort, fast } = splitId(m.id);
+    let g = byKey.get(key);
+    if (!g) { g = { key, name: plainName(m.name) || m.name, variants: [] }; byKey.set(key, g); out.push(g); }
+    if (!effort && !fast) g.name = m.name; // the plain variant's own name is the model's name
+    g.variants.push({ id: m.id, effort, fast });
+  }
+  for (const g of out) g.variants.sort((x, y) => EFFORTS.indexOf(x.effort) - EFFORTS.indexOf(y.effort) || Number(x.fast) - Number(y.fast));
+  groupCache.set(models, out);
+  return out;
+}
+/** The group and variant a provider's chosen model belongs to. */
+export function chosenOf(provider: ProviderId) {
   const id = C().models?.[provider] ?? '';
-  return modelsOf(provider).find((m) => m.id === id)?.name ?? (id || 'Default');
+  const groups = groupsOf(provider);
+  for (const g of groups) { const v = g.variants.find((x) => x.id === id); if (v) return { group: g, variant: v }; }
+  return { group: groups[0] ?? { key: '', name: id || 'Default', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
 }
-/** Picks one of the chosen provider's models (from the model menu). */
-export function setModel(id: string) {
-  const c = C();
-  set({ models: { ...c.models, [c.provider]: id } });
+/** The variant of a group to use: the effort and speed asked for if it has them, else as near as it has. */
+function variantFor(g: ModelGroup, effort: string, fast: boolean): Variant {
+  const has = (e: string, f: boolean) => g.variants.find((v) => v.effort === e && v.fast === f);
+  const efforts = [effort, '', 'medium', 'high', 'low', ...EFFORTS];
+  for (const f of [fast, !fast]) for (const e of efforts) { const v = has(e, f); if (v) return v; }
+  return g.variants[0];
 }
-/** Steps to the provider's next (or previous) model. */
+/** Picks a model group (from the menu), keeping the effort and speed in use where it can. */
+export function setGroup(group: ModelGroup, provider: ProviderId = C().provider) {
+  const now = provider === C().provider ? chosenOf(provider).variant : { effort: '', fast: false };
+  setModel(variantFor(group, now.effort, now.fast).id, provider);
+}
+/** The efforts the chosen model comes in, and whether it comes both fast and not. */
+export function variantChoices(provider: ProviderId) {
+  const { group, variant } = chosenOf(provider);
+  const efforts = [...new Set(group.variants.map((v) => v.effort))];
+  const speeds = new Set(group.variants.map((v) => v.fast));
+  return { efforts, effort: variant.effort, canFast: speeds.size > 1, fast: variant.fast };
+}
+/** Steps the chosen model to its next (or previous) effort. */
+export function cycleEffort(step = 1) {
+  const p = C().provider;
+  const { group, variant } = chosenOf(p);
+  const { efforts } = variantChoices(p);
+  if (efforts.length < 2) return;
+  const next = efforts[(efforts.indexOf(variant.effort) + step + efforts.length) % efforts.length];
+  setModel(variantFor(group, next, variant.fast).id, p);
+}
+/** Switches the chosen model between its fast and its standard speed. */
+export function toggleFast() {
+  const p = C().provider;
+  const { group, variant } = chosenOf(p);
+  const v = group.variants.find((x) => x.effort === variant.effort && x.fast !== variant.fast) ?? variantFor(group, variant.effort, !variant.fast);
+  if (v.fast !== variant.fast) setModel(v.id, p);
+}
+export function modelName(provider: ProviderId) {
+  return chosenOf(provider).group.name;
+}
+/** Picks a model from the model menu, switching to its agent if it is another one's. */
+export function setModel(id: string, provider: ProviderId = C().provider) {
+  if (provider !== C().provider) setProvider(provider);
+  set((c) => ({ models: { ...c.models, [provider]: id } }));
+}
+/** Steps to the provider's next (or previous) model, keeping the effort and speed in use where it can. */
 export function cycleModel(step = 1) {
-  const c = C();
-  const list = modelsOf(c.provider);
-  if (list.length < 2) return;
-  const at = Math.max(0, list.findIndex((m) => m.id === (c.models?.[c.provider] ?? '')));
-  set({ models: { ...c.models, [c.provider]: list[(at + step + list.length) % list.length].id } });
+  const p = C().provider;
+  const groups = groupsOf(p);
+  if (groups.length < 2) return;
+  const at = Math.max(0, groups.indexOf(chosenOf(p).group));
+  setGroup(groups[(at + step + groups.length) % groups.length], p);
 }
 export function setQuote(quote: Quote | null) { set({ quote }); }
 export function newChat() {

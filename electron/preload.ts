@@ -142,6 +142,7 @@ const api = {
     closeWindow: () => ipcRenderer.send('app:closeWindow'),
     /** Shows or hides the window's own close, minimise and zoom buttons (they go with the top bar). */
     windowButtons: (show: boolean) => ipcRenderer.send('win:buttons', show),
+    material: (name: string | null) => ipcRenderer.send('win:material', name),
     onMenuCommand: (fn: (cmd: string) => void) => on('menu:command', fn),
     onFullscreen: (fn: (on: boolean) => void) => on('win:fullscreen', fn),
     onFocus: (fn: (on: boolean) => void) => on('win:focus', fn),

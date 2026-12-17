@@ -98,6 +98,16 @@ export function App() {
   }, [settings.sidebarSize, settings.notesSize, settings.headingSize]);
   useEffect(() => { document.documentElement.style.setProperty('--zoom', String(zoom)); }, [zoom]);
   useEffect(() => { document.documentElement.classList.toggle('is-glass', !!settings.glass); }, [settings.glass]);
+  // The blur behind the window. macOS's usual 'under-window' material is an opaque grey, so making the window more
+  // see-through over it only greys the theme's colour. Past 10% (and always in liquid glass mode) the window uses the
+  // HUD material instead, a clear, nearly neutral dark glass, so it gets clearer without changing hue. Light themes
+  // are solid unless in glass mode, which uses the light popover material.
+  const darkTheme = getTheme(settings.theme).dark;
+  useEffect(() => {
+    const see = 1 - (Number.isFinite(settings.opacityFocused) ? settings.opacityFocused : 0.95);
+    const material = darkTheme ? (settings.glass || see > 0.1 ? 'hud' : 'under-window') : settings.glass ? 'popover' : 'under-window';
+    api.app.material?.(material);
+  }, [settings.glass, settings.opacityFocused, darkTheme]);
   useEffect(() => {
     const r = document.documentElement.style;
     const clamp = (n: number, fallback: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0.15, n)) : fallback);
@@ -1083,6 +1093,10 @@ function HiddenTerms({ right, bottom }: { right: number | null; /** How far the 
 
 /** How often a window looks at the source folder for something newer than itself. */
 const UPDATE_POLL = 2500;
+/** Updating by itself waits until the source has not changed for this long (an agent may be partway through an edit)
+ *  and no key has been pressed in the window for KEY_QUIET. */
+const SOURCE_QUIET = 6000;
+const KEY_QUIET = 2500;
 /** A notice at the top middle of the window once the folder this copy was built from holds something newer: it is the way to
  *  update (no key does it). Closing it puts it away until the folder next goes from matching to changed, or
  *  the change grows from one a reload brings in to one that needs a relaunch. */
@@ -1092,12 +1106,39 @@ function UpdateNotice() {
   const [busy, setBusy] = useState(false);
   /** When the source had last changed as the notice was dismissed: a newer change brings it back. */
   const dismissedAt = useRef(0);
+  const auto = useStore((s) => s.settings.autoUpdate !== false);
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
+  /** The source time of the last update tried by itself: one that failed is not tried again until the source changes. */
+  const tried = useRef(0);
+  const [autoFailed, setAutoFailed] = useState(false);
+  const lastKey = useRef(0);
+  useEffect(() => {
+    const key = () => { lastKey.current = Date.now(); };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
   useEffect(() => {
     let live = true;
+    let going = false;
     const look = async () => {
-      if (document.visibilityState !== 'visible') return;
       const status = await api.app.checkUpdate().catch(() => null);
       if (!live || !status || status === 'busy') return;
+      // Only the interface changed: bring it in without asking, once the source and the keyboard are quiet.
+      if (status === 'reload' && autoRef.current && !going) {
+        const at = (await api.app.sourceAt?.().catch(() => 0)) ?? 0;
+        if (at > tried.current && Date.now() - at > SOURCE_QUIET && Date.now() - lastKey.current > KEY_QUIET) {
+          tried.current = at; going = true;
+          const running = Object.values(useStore.getState().panes).filter((p: any) => p.kind === 'terminal' && p.running).length;
+          const res = await api.app.installUpdate(running).catch(() => ({ ok: false, detail: 'unknown error' }));
+          going = false;
+          if (!live) return;
+          if (!res.ok && res.detail !== 'Already updating') { setAutoFailed(true); useStore.getState().showToast(`Update failed: ${res.detail ?? 'unknown error'}`, 8000); }
+          return;
+        }
+      }
+      if (status !== 'reload') setAutoFailed(false);
+      if (document.visibilityState !== 'visible') return;
       setPending(status === 'reload' || status === 'relaunch' ? status : null);
       if (dismissedAt.current && (await api.app.sourceAt?.().catch(() => 0) ?? 0) > dismissedAt.current) { dismissedAt.current = 0; setHidden(false); }
     };
@@ -1107,7 +1148,7 @@ function UpdateNotice() {
     return () => { live = false; window.clearInterval(timer); offFocus?.(); };
   }, []);
   useEffect(() => { setHidden(false); }, [pending]);
-  if (!pending || hidden) return null;
+  if (!pending || hidden || (pending === 'reload' && auto && !autoFailed)) return null;
   const relaunch = pending === 'relaunch';
   const go = async () => { setBusy(true); try { await updateApp(); } finally { setBusy(false); } };
   return (
