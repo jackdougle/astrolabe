@@ -5,6 +5,9 @@ import { keepLeaves } from './layout';
 import { releaseFile } from './monaco';
 import { activeTermPane, EditorPane, hiddenTerms, liveEditors, openFiles, shownTerms, tabGroups, termLabel, uid, useStore } from './store';
 
+/** Files that left this window for one of their own: closing their tab here is not closing them (commands.ts). */
+export const movedAway = new Set<string>();
+
 // A tab dragged past the edge of the window and let go there becomes a window of its own, as in a browser. A
 // terminal tab goes with every terminal it is split into, and their shells never stop: the new window's page is
 // handed what a page reloading in place hands on (handoff.ts), so each terminal arrives with its screen and takes
@@ -82,6 +85,7 @@ async function pack(t: Torn & { /** It is going to another window, not to one of
   const elsewhere = Object.values(s.panes).some((p) => p.kind === 'editor' && p.id !== from.id && p.files.some((f) => f.path === t.path));
   const typed = !elsewhere && s.dirty[t.path] ? files?.unsaved[t.path] : undefined;
   window.setTimeout(() => {
+    if (!elsewhere) movedAway.add(t.path);
     const st = useStore.getState();
     const now = st.panes[from.id];
     // A ⌘N note with nothing added is deleted when its tab closes. This one is only moving.

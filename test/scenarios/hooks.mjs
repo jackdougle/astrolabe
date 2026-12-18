@@ -50,5 +50,10 @@ export default async function ({ page, work, shot, run, type }) {
   console.log('9 any file, not only notes, and once each:', log());
   await open('other.md'); await page.keyboard.press('Meta+w'); await page.waitForTimeout(120); await open('other.md'); await page.waitForTimeout(800);
   console.log('10 closed and opened again at once → not run:', log().filter((n) => n === 'other.md').length === 1);
+  // A temporary tab that gives its place to the next file looked at closes its file too.
+  await page.evaluate(() => { const st = window.__store; st.setState({ settings: { ...st.getState().settings, previewTabs: true } }); });
+  fs.writeFileSync(path.join(work, 'peek.md'), '# peek\n');
+  await open('peek.md'); await open('notes/plan.md'); await page.waitForTimeout(800);
+  console.log('11 a temporary tab replaced by another file → run:', log().includes('peek.md'), log().slice(-2));
   fs.rmSync(template, { force: true }); fs.rmSync(closed, { force: true });
 }

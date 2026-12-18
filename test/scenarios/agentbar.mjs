@@ -1,4 +1,4 @@
-// The AI sidebar: ⌃⌘I opens it on the right at 35% of the editors' width, 2.5 points smaller than notes text in the
+// The AI sidebar: ⌃⌘I opens it on the right at 35% of the editors' width, 1 point smaller than notes text in the
 // interface sans; messages go to stand-in "claude" and "codex" programs that print the real programs' JSON events and
 // record what they were given; the session is resumed on the next message; switching agent hands over the earlier
 // conversation; ⇧⇥ steps through the agent's models; only a signed-out agent shows a notice; a passage asked about
@@ -27,7 +27,7 @@ export default async function ({ page, run, type, work, shot, cfg }) {
   });
   check('⌃⌘I opens the sidebar', !!look);
   check('35% of the editors\' width, at the right edge', look && Math.abs(look.w - room * 0.35) < 3 && Math.abs(look.right - look.win) < 1, look && `${look.w} of ${room}`);
-  check('text 2.5 points smaller than the note', look && Math.abs(look.noteSize - look.size - 10 / 3) < 0.05, look && `${look.size} vs note ${look.noteSize}`);
+  check('text 1 point smaller than the note', look && Math.abs(look.noteSize - look.size - 4 / 3) < 0.05, look && `${look.size} vs note ${look.noteSize}`);
   const head = await page.evaluate(() => { const h = document.querySelector('.agent-head'); return { line: getComputedStyle(h).borderBottomWidth, logos: h.querySelectorAll('.agent-provider svg path').length, words: [...h.querySelectorAll('.agent-provider')].map((b) => b.textContent).join('') }; });
   check('the logos sit at the top with no line under them', head.line === '0px' && head.logos === 4 && head.words === '', JSON.stringify(head));
   check('in the interface sans', look?.family.startsWith('"Instrument Sans'), look?.family);
@@ -36,9 +36,11 @@ export default async function ({ page, run, type, work, shot, cfg }) {
   let c = await chat();
   check('Claude Code is checked and signed in', c.status.claude?.signedIn === true, JSON.stringify(c.status.claude));
   check('signed in, nothing is said about it', !(await page.evaluate(() => !!document.querySelector('.agent-notice'))));
-  check('its models are listed', (c.status.claude?.models ?? []).map((m) => m.name).join(',') === 'Default,Fable,Opus,Sonnet,Haiku', JSON.stringify(c.status.claude?.models));
+  check('its models are listed, with no Default entry', (c.status.claude?.models ?? []).map((m) => m.name).join(',') === 'Claude Fable 5.2,Claude Opus 5.5,Claude Sonnet 5.5,Claude Haiku 5.5', JSON.stringify(c.status.claude?.models));
+  check('with nothing picked, the first model shows at its own effort', await page.evaluate(() => document.querySelector('.agent-model')?.textContent === 'Fable 5.2' && document.querySelector('.agent-effort')?.textContent === 'High'),
+    await page.evaluate(() => `${document.querySelector('.agent-model')?.textContent} / ${document.querySelector('.agent-effort')?.textContent}`));
   await page.keyboard.press('Shift+Tab'); await at(200);
-  check('⇧⇥ steps to the next model', await page.evaluate(() => window.__chat.getState().models.claude === 'claude-fable-5-2' && document.querySelector('.agent-model')?.textContent === 'Fable'));
+  check('⇧⇥ steps to the next model', await page.evaluate(() => window.__chat.getState().models.claude === 'claude-opus-5-5' && document.querySelector('.agent-model')?.textContent === 'Opus 5.5'));
   check('the editors stop where the sidebar starts', await page.evaluate(() => {
     const s = document.querySelector('.agent-slot').getBoundingClientRect(); const m = document.querySelector('.app-main').getBoundingClientRect();
     const z = [...document.querySelectorAll('.top-tabs .zone')].map((z) => z.getBoundingClientRect().right);
@@ -50,7 +52,7 @@ export default async function ({ page, run, type, work, shot, cfg }) {
   let claude = said('claude');
   check('claude ran once in print mode with streaming JSON', claude.length === 1 && claude[0].includes('[-p]') && claude[0].includes('[stream-json]') && !claude[0].includes('[--resume]'), claude[0]?.replace(/\n/g, ' '));
   check('may edit by default', claude[0]?.includes('[acceptEdits]'));
-  check('the chosen model is passed', claude[0]?.includes('[--model]\n[claude-fable-5-2]'));
+  check('the chosen model is passed', claude[0]?.includes('[--model]\n[claude-opus-5-5]') && claude[0]?.includes('[--effort]\n[high]'));
   check('the reply streams in as Markdown', await page.evaluate(() => [...document.querySelectorAll('.agent-msg.is-agent .agent-md strong')].some((s) => s.textContent === 'there')));
   check('the tool it used is shown', await page.evaluate(() => document.querySelector('.agent-tool-name')?.textContent === 'Read'));
   c = await chat();

@@ -36,7 +36,7 @@ interface Chat {
   /** In px; null until first opened, then 35% of the editors' width (set again at each opening). */
   width: number | null;
   provider: ProviderId;
-  /** The model picked for each provider ('' or none: the program's own default). */
+  /** The model picked for each provider (none yet: its first listed model). */
   models: Partial<Record<ProviderId, string>>;
   /** Effort and fast mode chosen per agent, for agents that take them as flags (Claude Code, Codex). */
   tune?: Partial<Record<ProviderId, { effort: string; fast: boolean }>>;
@@ -121,41 +121,47 @@ export function cycleProvider(step = 1) {
   const i = PROVIDERS.findIndex((p) => p.id === C().provider);
   setProvider(PROVIDERS[(i + step + PROVIDERS.length) % PROVIDERS.length].id);
 }
-/** The models a provider offers (its default first), once it has been checked. */
+/** The models a provider offers, once it has been checked (none before). */
+const NONE: Model[] = [];
 export function modelsOf(provider: ProviderId): Model[] {
-  return C().status[provider]?.models ?? [{ id: '', name: 'Default' }];
+  return C().status[provider]?.models ?? NONE;
 }
 
-// ---------- models, their efforts and fast mode ----------
-// Each model is one row in the model menu. Its variants (effort levels, fast or not) are chosen with the effort and
-// Fast buttons beside it. Cursor and Antigravity list each variant as its own model id ("gpt-6.2-sol-low-fast",
-// "gemini-4-neon-high"), so those ids are folded into one model and the buttons switch between them. Claude Code and
+// ---------- models, their efforts, fast mode and thinking ----------
+// Each model is one row in the model menu. Its variants (effort levels, fast or not, thinking or not) are chosen with
+// the effort, Fast and Thinking buttons beside it. Cursor and Antigravity list each variant as its own model id
+// ("gpt-6.2-sol-low-fast", "claude-opus-5-thinking-high"), so those ids are folded into one model and the buttons
+// switch between them. Claude Code and
 // Codex take effort and fast as flags, so their models say which they offer and the choice travels with each message.
 export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-const EFFORT_NAMES: Record<string, string> = { '': 'Default', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+const EFFORT_NAMES: Record<string, string> = { '': 'Standard', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 export const effortName = (e: string) => EFFORT_NAMES[e] ?? e;
 const IN_ID: ProviderId[] = ['cursor', 'antigravity'];
-export interface Variant { id: string; effort: string; fast: boolean }
+export interface Variant { id: string; effort: string; fast: boolean; thinking?: boolean }
 export interface ModelGroup { key: string; name: string; variants: Variant[] }
 
 function splitId(id: string) {
   const parts = id.split('-');
   const effort = parts.find((t) => EFFORTS.includes(t)) ?? '';
   const fast = parts.includes('fast');
-  return { key: parts.filter((t) => t !== effort && t !== 'fast').join('-'), effort, fast };
+  const thinking = parts.includes('thinking');
+  return { key: parts.filter((t) => t !== effort && t !== 'fast' && t !== 'thinking').join('-'), effort, fast, thinking };
 }
-const plainName = (name: string) => name.replace(/\b(None|Minimal|Low|Medium|High|Extra High|XHigh|Max|Fast)\b/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
-const byEffort = (x: Variant, y: Variant) => EFFORTS.indexOf(x.effort) - EFFORTS.indexOf(y.effort) || Number(x.fast) - Number(y.fast);
+/** A listed name without its context-window size ("Claude Opus 5.5 1M"), "(current)", Cursor's "(NO ZDR)" or stray zero-width spaces. */
+const cleanName = (name: string) => name.replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\b\d+(\.\d+)?\s?[KM]\b/g, '').replace(/\((current|default|no zdr)\)/gi, '')
+  .replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+const plainName = (name: string) => cleanName(name.replace(/\b(None|Minimal|Low|Medium|High|Extra High|XHigh|Max|Fast|Thinking)\b/g, ''));
+const byEffort = (x: Variant, y: Variant) => EFFORTS.indexOf(x.effort) - EFFORTS.indexOf(y.effort) || Number(x.fast) - Number(y.fast) || Number(!!x.thinking) - Number(!!y.thinking);
 const groupCache = new WeakMap<Model[], ModelGroup[]>();
 
-/** A provider's models as groups, in the order the provider lists them (its default first). */
+/** A provider's models as groups, in the order the provider lists them. */
 export function groupsOf(provider: ProviderId, models = modelsOf(provider)): ModelGroup[] {
   const hit = groupCache.get(models);
   if (hit) return hit;
   const out: ModelGroup[] = [];
   if (!IN_ID.includes(provider)) {
     for (const m of models) {
-      const efforts = m.efforts?.length ? (m.defaultEffort ? m.efforts : ['', ...m.efforts]) : [''];
+      const efforts = m.efforts?.length ? m.efforts : [''];
       const variants = efforts.flatMap((effort) => (m.fast ? [false, true] : [false]).map((fast) => ({ id: m.id, effort, fast })));
       out.push({ key: m.id, name: m.name, variants });
     }
@@ -163,11 +169,11 @@ export function groupsOf(provider: ProviderId, models = modelsOf(provider)): Mod
     const byKey = new Map<string, ModelGroup>();
     for (const m of models) {
       if (!m.id) { out.push({ key: '', name: m.name, variants: [{ id: '', effort: '', fast: false }] }); continue; }
-      const { key, effort, fast } = splitId(m.id);
+      const { key, effort, fast, thinking } = splitId(m.id);
       let g = byKey.get(key);
-      if (!g) { g = { key, name: plainName(m.name) || m.name, variants: [] }; byKey.set(key, g); out.push(g); }
-      if (!effort && !fast) g.name = m.name; // the plain variant's own name is the model's name
-      g.variants.push({ id: m.id, effort, fast });
+      if (!g) { g = { key, name: plainName(m.name) || cleanName(m.name) || m.name, variants: [] }; byKey.set(key, g); out.push(g); }
+      if (!effort && !fast && !thinking) g.name = cleanName(m.name) || m.name; // the plain variant's own name is the model's name
+      g.variants.push({ id: m.id, effort, fast, thinking });
     }
     for (const g of out) g.variants.sort(byEffort);
   }
@@ -180,17 +186,20 @@ export function chosenOf(provider: ProviderId) {
   const id = c.models?.[provider] ?? '';
   const groups = groupsOf(provider);
   const g = groups.find((x) => x.variants.some((v) => v.id === id));
-  if (!g) return { group: groups[0] ?? { key: '', name: id || 'Default', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
-  if (IN_ID.includes(provider)) return { group: g, variant: g.variants.find((v) => v.id === id)! };
-  const model = modelsOf(provider).find((m) => m.id === id);
-  const tune = c.tune?.[provider];
-  return { group: g, variant: variantFor(g, tune?.effort ?? model?.defaultEffort ?? '', !!tune?.fast) };
+  // Nothing picked yet (or a pick no longer listed): the first model, at its own effort.
+  if (!g && !groups.length) return { group: { key: id, name: '…', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
+  const group = g ?? groups[0];
+  if (IN_ID.includes(provider)) return { group, variant: group.variants.find((v) => v.id === id) ?? variantFor(group, '', false, false) };
+  const model = modelsOf(provider).find((m) => m.id === group.key);
+  const tune = g ? c.tune?.[provider] : undefined;
+  return { group, variant: variantFor(group, tune?.effort ?? model?.defaultEffort ?? '', !!tune?.fast) };
 }
-/** The variant of a group to use: the effort and speed asked for if it has them, else as near as it has. */
-function variantFor(g: ModelGroup, effort: string, fast: boolean): Variant {
-  const has = (e: string, f: boolean) => g.variants.find((v) => v.effort === e && v.fast === f);
+/** The variant of a group to use: the effort, speed and thinking asked for if it has them, else as near as it has
+ *  (keeping thinking first, then speed, then effort). */
+function variantFor(g: ModelGroup, effort: string, fast: boolean, thinking = false): Variant {
+  const has = (e: string, f: boolean, t: boolean) => g.variants.find((v) => v.effort === e && v.fast === f && !!v.thinking === t);
   const efforts = [effort, '', 'medium', 'high', 'low', ...EFFORTS];
-  for (const f of [fast, !fast]) for (const e of efforts) { const v = has(e, f); if (v) return v; }
+  for (const t of [thinking, !thinking]) for (const f of [fast, !fast]) for (const e of efforts) { const v = has(e, f, t); if (v) return v; }
   return g.variants[0];
 }
 function setVariant(provider: ProviderId, v: Variant) {
@@ -206,15 +215,18 @@ function flagsFor(provider: ProviderId): { effort?: string; fast?: boolean } {
 }
 /** Picks a model group (from the menu), keeping the effort and speed in use where it can. */
 export function setGroup(group: ModelGroup, provider: ProviderId = C().provider) {
-  const now = provider === C().provider ? chosenOf(provider).variant : { effort: '', fast: false };
-  setVariant(provider, variantFor(group, now.effort, now.fast));
+  const now: Variant = provider === C().provider ? chosenOf(provider).variant : { id: '', effort: '', fast: false };
+  setVariant(provider, variantFor(group, now.effort, now.fast, !!now.thinking));
 }
-/** The efforts the chosen model comes in, and whether it comes both fast and not. */
+/** The efforts the chosen model comes in (with thinking as it is now), and whether it comes both fast and not and
+ *  both thinking and not. */
 export function variantChoices(provider: ProviderId) {
   const { group, variant } = chosenOf(provider);
-  const efforts = [...new Set(group.variants.map((v) => v.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
+  const same = group.variants.filter((v) => !!v.thinking === !!variant.thinking);
+  const efforts = [...new Set(same.map((v) => v.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
   const speeds = new Set(group.variants.map((v) => v.fast));
-  return { efforts, effort: variant.effort, canFast: speeds.size > 1, fast: variant.fast };
+  const minds = new Set(group.variants.map((v) => !!v.thinking));
+  return { efforts, effort: variant.effort, canFast: speeds.size > 1, fast: variant.fast, canThink: minds.size > 1, thinking: !!variant.thinking };
 }
 /** Steps the chosen model to its next (or previous) effort. */
 export function cycleEffort(step = 1) {
@@ -223,17 +235,33 @@ export function cycleEffort(step = 1) {
   const { efforts } = variantChoices(p);
   if (efforts.length < 2) return;
   const next = efforts[(efforts.indexOf(variant.effort) + step + efforts.length) % efforts.length];
-  setVariant(p, variantFor(group, next, variant.fast));
+  setVariant(p, variantFor(group, next, variant.fast, !!variant.thinking));
 }
 /** Switches the chosen model between its fast and its standard speed. */
 export function toggleFast() {
   const p = C().provider;
   const { group, variant } = chosenOf(p);
-  const v = group.variants.find((x) => x.effort === variant.effort && x.fast !== variant.fast) ?? variantFor(group, variant.effort, !variant.fast);
+  const v = variantFor(group, variant.effort, !variant.fast, !!variant.thinking);
   if (v.fast !== variant.fast) setVariant(p, v);
 }
+/** Switches the chosen model between its thinking and its plain version (Cursor's Claude models). */
+export function toggleThinking() {
+  const p = C().provider;
+  const { group, variant } = chosenOf(p);
+  const v = variantFor(group, variant.effort, variant.fast, !variant.thinking);
+  if (!!v.thinking !== !!variant.thinking) setVariant(p, v);
+}
+/** A model's full name ("Claude Opus 5.5"), as the model menu lists it. */
 export function modelName(provider: ProviderId) {
   return chosenOf(provider).group.name;
+}
+/** The same without the maker's name, for the button under the box: "Claude Opus 5.5" is "Opus 5.5", "Gemini 4 Neon"
+ *  is "4 Neon", "GPT-6.3-Astra" is "6.3 Astra". Names without a maker in front ("Codex 5.3", "Auto") stay whole. */
+export function shortModelName(name: string) {
+  const m = /^(Claude|Gemini|GPT|OpenAI)[\s-]+(?=\S)/i.exec(name);
+  if (!m) return name;
+  const rest = name.slice(m[0].length);
+  return /^gpt/i.test(m[1]) ? rest.replace(/-/g, ' ') : rest;
 }
 /** Picks a model from the model menu, switching to its agent if it is another one's. */
 export function setModel(id: string, provider: ProviderId = C().provider) {
@@ -309,7 +337,7 @@ export async function send(text: string, quote: Quote | null = C().quote) {
   const turnId = newId();
   const session = c.sessions[provider]?.id;
   set({ messages: [...c.messages, user, reply], quote: null, turn: { id: turnId, msg: reply.id, provider, session }, open: true });
-  const ok = await api.agent.send(turnId, { provider, prompt, cwd: workDir(), session, edit: c.edit, model: c.models?.[provider] || undefined, ...flagsFor(provider) }).catch(() => false);
+  const ok = await api.agent.send(turnId, { provider, prompt, cwd: workDir(), session, edit: c.edit, model: chosenOf(provider).variant.id || undefined, ...flagsFor(provider) }).catch(() => false);
   if (!ok) finish(turnId, 'Could not start the agent.');
   return true;
 }

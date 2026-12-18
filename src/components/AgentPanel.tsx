@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { basename, tildify } from '../lib/api';
-import { chosenOf, cycleEffort, cycleModel, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, Msg, toggleFast, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
+import { chosenOf, cycleEffort, cycleModel, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
 import { runInNewTab } from '../lib/ask';
 import { openLink } from '../lib/links';
 import { exitDelay, reducedMotion } from '../lib/motion';
@@ -10,6 +10,7 @@ import { focusPane } from '../lib/panes';
 import { focusedId } from '../lib/store';
 import { Icon } from './Icons';
 import { tip } from './Tooltip';
+import { glideCaret } from '../lib/textCaret';
 
 // The AI sidebar (⌘R, or ⌃⌘I): a conversation with an agent along the right of the window, beside everything else. It
 // opens like the navigator's drawer, from the other side, 35% of the editors' width until dragged to another width.
@@ -49,6 +50,9 @@ function Panel({ open }: { open: boolean }) {
   const model = modelName(chat.provider);
   void chat.models; // (re-renders when the model changes)
   const busy = !!chat.turn;
+
+  // The box's caret glides like the editors' (drawn; a textarea's own can't).
+  useEffect(() => { const el = input.current; const host = el?.parentElement; return el && host ? glideCaret(el, host) : undefined; }, []);
 
   // Opening it puts the keyboard in the box.
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
@@ -225,14 +229,71 @@ function Message({ m, showName }: { m: Msg; showName: boolean }) {
   );
 }
 
-/** While an agent works and has said nothing yet: its logo breathing in its own colours, and a word with a shine
-    running across it in the same colours. */
+/** Faces the working word's letters step through: all bundled, so every swap draws at once with no load. */
+const MORPH_FACES = [
+  { family: '"Instrument Sans Variable"', style: 'normal', weight: 600 },
+  { family: '"Literata Variable"', style: 'italic', weight: 500 },
+  { family: '"Commit Mono"', style: 'normal', weight: 700 },
+  { family: '"IBM Plex Mono"', style: 'italic', weight: 500 },
+  { family: '"Literata Variable"', style: 'normal', weight: 800 },
+  { family: '"Cutive Mono"', style: 'normal', weight: 400 },
+  { family: '"Atkinson Hyperlegible Next Variable"', style: 'normal', weight: 800 },
+];
+const MORPH_TICK = 90; // ms between steps of the wave
+const MORPH_HOLD = 4; // steps a letter keeps its face
+
+/** A word whose letters keep changing font: a wave runs left to right, each letter takes a new face as it passes
+ *  (never the face its neighbour has), flashes the agent's colour and settles. Each letter's box eases to the width
+ *  of its new face, so the word never jumps. Still, in the interface sans, when motion is reduced. */
+function MorphWord({ text }: { text: string }) {
+  const [tick, setTick] = useState(0);
+  const ref = useRef<HTMLSpanElement>(null);
+  const [widths, setWidths] = useState<number[][] | null>(null);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    const t = window.setInterval(() => setTick((n) => n + 1), MORPH_TICK);
+    return () => window.clearInterval(t);
+  }, []);
+  useLayoutEffect(() => {
+    let live = true;
+    const measure = () => {
+      const el = ref.current; if (!el || !live) return;
+      const cs = getComputedStyle(el); const ctx = document.createElement('canvas').getContext('2d'); if (!ctx) return;
+      setWidths([...text].map((ch) => MORPH_FACES.map((f) => {
+        ctx.font = `${f.style} ${f.weight} ${cs.fontSize} ${f.family}`;
+        return ctx.measureText(ch).width;
+      })));
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => { live = false; };
+  }, [text]);
+  const letters = [...text];
+  return (
+    <span className="agent-thinking-word" ref={ref} aria-label={text}>
+      {letters.map((ch, i) => {
+        if (!widths || reducedMotion()) return <span key={i} className="agent-morph-ch">{ch}</span>;
+        const step = Math.floor(Math.max(0, tick - i) / MORPH_HOLD);
+        const face = (step * 3 + i * 5) % MORPH_FACES.length;
+        const f = MORPH_FACES[face];
+        return (
+          <span key={i} className="agent-morph-box" style={{ width: widths[i][face] }} aria-hidden>
+            <span key={step} className="agent-morph-ch" style={{ fontFamily: f.family, fontStyle: f.style, fontWeight: f.weight }}>{ch}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** While an agent works and has said nothing yet: its logo pulsing in its own colour with rings going out from it,
+    and the word "Thinking" changing font letter by letter. */
 function Thinking({ provider }: { provider: ProviderId }) {
   const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
   return (
     <div className="agent-thinking" role="status" aria-label="Working">
       <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
-      <span className="agent-thinking-word">Thinking</span>
+      <MorphWord text="Thinking" />
     </div>
   );
 }
@@ -270,13 +331,16 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
     if (!open) return;
     void verify(provider);
     setHot(at); setQ(''); setAll([]);
-    find.current?.focus();
-    list.current?.querySelector('.agent-menu-row.is-on')?.scrollIntoView({ block: 'nearest' });
+    // Kept from scrolling anything outside the menu: focus() and scrollIntoView() would also scroll the sidebar's
+    // clipping box sideways to show a menu reaching past its edge, which slid the whole sidebar along.
+    find.current?.focus({ preventScroll: true });
+    fit(list.current);
+    reveal(list.current?.querySelector('.agent-menu-row.is-on'));
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpenMenu(false); };
     window.addEventListener('mousedown', away, true);
     return () => window.removeEventListener('mousedown', away, true);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { list.current?.querySelector('.agent-menu-row.is-hot')?.scrollIntoView({ block: 'nearest' }); }, [hot]);
+  useEffect(() => { reveal(list.current?.querySelector('.agent-menu-row.is-hot')); }, [hot]);
   useEffect(() => { if (q) setHot(0); }, [q]);
   const pick = (r: { provider: ProviderId; model: ModelGroup }) => { setGroup(r.model, r.provider); setOpenMenu(false); done(); };
   let n = -1;
@@ -285,7 +349,7 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
       <button className={`agent-model${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
         {...(open ? {} : tip(`${label}: ${providerName(provider)} model (⇧⇥ for the next)`))}
         onClick={() => { if (open) { setOpenMenu(false); done(); } else setOpenMenu(true); }}>
-        <span className="agent-model-name">{label}</span><Icon name="chevron" size={10} />
+        <span className="agent-model-name">{shortModelName(label)}</span><Icon name="chevron" size={10} />
       </button>
       {open && (
         <div className="agent-menu" role="listbox" tabIndex={-1} ref={list} aria-label="Models"
@@ -325,8 +389,8 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   );
 }
 
-/** Beside the model, when it comes in several efforts or speeds: a button that steps through its efforts
-    (right-click goes back) and a Fast button. Each switches to the model id the agent lists for that variant. */
+/** Beside the model, when it comes in several efforts, speeds or with and without thinking: a button that steps
+    through its efforts (right-click goes back), a Fast button and a Thinking button. Each switches to the model id the agent lists for that variant. */
 function Variants({ provider, done }: { provider: ProviderId; done: () => void }) {
   useChat((c) => `${c.models?.[provider]}|${c.tune?.[provider]?.effort}|${c.tune?.[provider]?.fast}|${c.status[provider]?.models?.length}`);
   const v = variantChoices(provider);
@@ -343,7 +407,11 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
       )}
       {v.canFast && (
         <button className={`agent-fast${v.fast ? ' is-on' : ''}`} aria-pressed={v.fast} {...tip(v.fast ? 'Fast is on. Click for standard speed' : 'Click for the fast version')}
-          onClick={() => { toggleFast(); done(); }}><Icon name="bolt" size={11} /><span className="agent-word">Fast</span></button>
+          onClick={() => { toggleFast(); done(); }}><Icon name="bolt" size={13} /><span className="agent-word">Fast</span></button>
+      )}
+      {v.canThink && (
+        <button className={`agent-fast agent-think${v.thinking ? ' is-on' : ''}`} aria-pressed={v.thinking} {...tip(v.thinking ? 'Thinking is on. Click for the version without it' : 'Click for the thinking version')}
+          onClick={() => { toggleThinking(); done(); }}><Icon name="brain" size={12} /><span className="agent-word">Thinking</span></button>
       )}
     </>
   );
@@ -359,4 +427,25 @@ function ItemView({ it }: { it: Item }) {
 function Markdown({ text }: { text: string }) {
   const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: false, async: false }) as string), [text]);
   return <div className="agent-md" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** Scrolls only the menu's own list so `row` shows (unlike scrollIntoView, which scrolls every box around it). */
+function reveal(row: Element | null | undefined) {
+  if (!(row instanceof HTMLElement)) return;
+  let box = row.parentElement;
+  while (box && !box.classList.contains('agent-menu') && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+  if (!box) return;
+  const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+}
+
+/** Slides a menu left so it ends inside the sidebar rather than running past its right edge. */
+function fit(menu: HTMLElement | null) {
+  if (!menu) return;
+  menu.style.translate = '';
+  const edge = menu.closest('.agent-panel')?.getBoundingClientRect().right;
+  if (edge == null) return;
+  const over = menu.getBoundingClientRect().right - (edge - 8);
+  if (over > 0) menu.style.translate = `${-Math.round(over)}px 0`;
 }

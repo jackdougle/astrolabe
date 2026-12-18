@@ -24,10 +24,10 @@ export type AgentEvent =
 
 export interface TurnSpec { provider: ProviderId; prompt: string; cwd: string; session?: string; edit: boolean; model?: string; /** Effort level, for agents that take it as a flag (Claude Code, Codex). */ effort?: string; /** Fast mode (Claude Code) or the fast service tier (Codex). */ fast?: boolean }
 
-/** A model the sidebar can pick for a provider. An empty id is the program's own default (no flag given). */
-/** A model; `efforts` and `fast` are what the agent can be asked for alongside it (as flags, not in the id). */
+/** A model the sidebar can pick for a provider; `efforts` and `fast` are what the agent can be asked for alongside it
+ *  (as flags, not in the id). An empty id (no flag given) is used only when the program lists no models at all. */
 export interface Model { id: string; name: string; efforts?: string[]; defaultEffort?: string; fast?: boolean }
-const DEFAULT: Model = { id: '', name: 'Default' };
+const UNLISTED: Model = { id: '', name: 'Its own model' };
 
 interface Provider {
   bin: string;
@@ -62,15 +62,17 @@ const PROVIDERS: Record<ProviderId, Provider> = {
     read: (m, emit, turn) => {
       if (m.type === 'system' && m.subtype === 'init' && m.session_id) emit({ t: 'session', id: m.session_id });
       else if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta' && !m.parent_tool_use_id) {
-        const block = `${m.api_message_id ?? ''}:${m.event.index}`;
-        turn.streamed.add(block);
-        emit({ t: 'text', text: m.event.delta.text, block });
+        // Marked by message, not by block: the whole message that follows carries one block per message, so its
+        // block numbers don't match the stream's (a thinking block first made the reply show twice).
+        turn.streamed.add(`msg:${m.api_message_id ?? '?'}`);
+        emit({ t: 'text', text: m.event.delta.text, block: `${m.api_message_id ?? ''}:${m.event.index}` });
       } else if (m.type === 'assistant' && !m.parent_tool_use_id) {
+        const id = m.message?.id ?? '';
+        const streamed = turn.streamed.has(`msg:${id}`) || turn.streamed.has('msg:?');
         (m.message?.content ?? []).forEach((c: any, i: number) => {
-          const block = `${m.message?.id ?? ''}:${i}`;
           if (c.type === 'tool_use') emit({ t: 'tool', name: c.name, detail: detailOf(c.input) });
           // Text that did not stream (an older program, or partial messages off) arrives whole.
-          else if (c.type === 'text' && c.text && !turn.streamed.has(block)) { turn.streamed.add(block); emit({ t: 'text', text: c.text, block }); }
+          else if (c.type === 'text' && c.text && !streamed) emit({ t: 'text', text: c.text, block: `${id}:whole:${i}` });
         });
       } else if (m.type === 'result') {
         if (m.session_id) emit({ t: 'session', id: m.session_id });
@@ -85,10 +87,10 @@ const PROVIDERS: Record<ProviderId, Provider> = {
     models: async () => {
       const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
       return [
-        { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts, fast: true },
-        { id: 'claude-opus-5-5', name: 'Opus 5.5', efforts, fast: true },
-        { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', efforts },
-        { id: 'claude-haiku-5-5', name: 'Haiku 5.5', efforts },
+        { id: 'claude-fable-5-2', name: 'Claude Fable 5.2', efforts, defaultEffort: 'high', fast: true },
+        { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts, defaultEffort: 'high', fast: true },
+        { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts, defaultEffort: 'high' },
+        { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts, defaultEffort: 'high' },
       ];
     },
   },
@@ -250,7 +252,8 @@ export async function checkProvider(id: ProviderId, env: Env): Promise<Status> {
   const p = PROVIDERS[id];
   const where = await which(p.bin, env);
   if (!where) return { installed: false, signedIn: false, login: p.login, install: p.install };
-  const models = p.models ? p.models(where, env).then((list) => [DEFAULT, ...list], () => [DEFAULT]) : Promise.resolve([DEFAULT]);
+  // Only real models are offered; the program's own pick (no --model flag) stands in only when it lists none.
+  const models = p.models ? p.models(where, env).then((list) => (list.length ? list : [UNLISTED]), () => [UNLISTED]) : Promise.resolve([UNLISTED]);
   if (!p.status) return { installed: true, signedIn: null, login: p.login, install: p.install, models: await models };
   const { args, signedIn } = p.status;
   const status = await new Promise<Status>((resolve) => {

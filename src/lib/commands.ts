@@ -10,6 +10,7 @@ import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
 import { activePane, activeTab, focusedId, hiddenTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
 import { getSession } from './termSession';
+import { movedAway } from './tearoff';
 import { getTheme, THEMES } from './themes';
 
 /** `keyWhen` holds a further condition for one of the keys alone: the command's other keys work without it. */
@@ -280,7 +281,6 @@ export async function closeFileTab(paneId: string, path: string) {
   S().closeFile(paneId, path, true);
   releaseFile(path);
   refocus();
-  if (!isOpen(path)) void fileClosed(path);
 }
 
 const isOpen = (path: string) => openFiles(S()).some((f) => f.path === path);
@@ -288,6 +288,8 @@ const closing = new Set<string>();
 /** Runs the command the `onFileClose` setting names, if any, on a file whose last tab has just closed, and shows what
  *  it says. The command may have moved, changed or removed the file, so the navigator looks again afterwards. */
 async function fileClosed(path: string) {
+  // A file torn off into a window of its own is still open, over there.
+  if (movedAway.delete(path)) return;
   const command = (S().settings.onFileClose ?? '').trim();
   if (!command || isGraph(path) || !api.fs.fileClosed || closing.has(path)) return;
   closing.add(path);
@@ -300,6 +302,16 @@ async function fileClosed(path: string) {
   else if (res.said) S().showToast(res.said, 6000);
   bus.emit('fs.changed');
 }
+// A file's last tab can go in more ways than closing it: a temporary tab gives its place to the next file looked at, a
+// link followed from one replaces it, an editor goes with all its files. Whichever way, a file no longer open here
+// counts as closed. (One reopened within moments, or moved or deleted on its way out, is left alone by fileClosed.)
+let wasOpen = new Set<string>();
+useStore.subscribe((s, prev) => {
+  if (s.panes === prev.panes && s.editors === prev.editors && s.leaving === prev.leaving) return;
+  const now = new Set(openFiles(s).map((f) => f.path));
+  for (const path of wasOpen) if (!now.has(path)) void fileClosed(path);
+  wasOpen = now;
+});
 
 /** Switches between light and dark. A theme with a twin goes to it (Tokyo Night to Tokyo Night Day, GitHub Dark to
  *  GitHub Light), and back from the twin to the very theme you left. Otherwise it goes to

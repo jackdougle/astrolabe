@@ -1023,8 +1023,8 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
    shade and in how much of the desktop shows through. */
 .agent-slot { flex: none; position: relative; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--editor-bg) 50%, transparent); transition: width 0.24s var(--ease-out), border-color 0.24s, background-color 0.32s ease; }
 .agent-slot:not(.is-open) { border-left-color: transparent; }
-.agent-clip { position: absolute; inset: 0; overflow: hidden; }
-.agent-panel { position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; color: var(--text); font: 500 calc(14px * var(--notes-size, 1) - 2.5pt)/1.55 var(--agent, var(--ui)); transition: opacity 0.2s ease, transform 0.24s var(--ease-out); }
+.agent-clip { position: absolute; inset: 0; overflow: hidden; overflow: clip; } /* clip: can't be scrolled, even by focus() */
+.agent-panel { position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; color: var(--text); font: 500 calc(14px * var(--notes-size, 1) - 1pt)/1.55 var(--agent, var(--ui)); transition: opacity 0.2s ease, transform 0.24s var(--ease-out); }
 .agent-slot:not(.is-open) .agent-panel { opacity: 0; transform: translateX(10px); }
 .agent-resize { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 7; }
 body.is-resizing .agent-slot, body.is-resizing .agent-panel { transition: none !important; }
@@ -1089,18 +1089,22 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .tint-cursor { --ag-1: var(--text); --ag-2: var(--dim); --ag-3: var(--faint); --ag-4: var(--dim); }
 @property --ag-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes ag-spin { to { --ag-spin: 360deg; } }
-@keyframes ag-breathe { 0%, 100% { transform: scale(0.86); opacity: 0.7; filter: drop-shadow(0 0 0 transparent); } 50% { transform: scale(1.06); opacity: 1; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ag-1) 70%, transparent)); } }
-@keyframes ag-turn { to { transform: rotate(360deg); } }
-@keyframes ag-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
-/* Working, nothing said yet: the agent's logo breathes in its colour (Claude's also turns, like its own spinner) and
-   a shine in its colours runs across "Thinking". */
-.agent-thinking { display: flex; align-items: center; gap: 7px; padding: 4px 0; }
-.agent-thinking-logo { display: grid; place-items: center; color: var(--ag-1); animation: ag-breathe 1.8s ease-in-out infinite; }
-.tint-claude .agent-thinking-logo svg { animation: ag-turn 3.2s linear infinite; }
-.agent-thinking-word { font-size: 0.95em; letter-spacing: 0.01em; color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(100deg, var(--faint) 0 38%, var(--ag-1) 44%, var(--ag-2) 50%, var(--ag-4) 56%, var(--faint) 62% 100%);
-  background-size: 260% 100%; animation: ag-shine 1.9s linear infinite; }
+/* Working, nothing said yet: the agent's logo beats in its colour with two rings going out from it, and the letters
+   of "Thinking" change font in a wave (MorphWord in AgentPanel.tsx), each flashing the agent's colour as it swaps. */
+.agent-thinking { display: flex; align-items: center; gap: 9px; padding: 4px 0; }
+.agent-thinking-logo { position: relative; display: grid; place-items: center; color: var(--ag-1); animation: ag-beat 1.3s cubic-bezier(0.3, 0, 0.2, 1) infinite; }
+.agent-thinking-logo::before, .agent-thinking-logo::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid color-mix(in srgb, var(--ag-1) 80%, transparent); opacity: 0; animation: ag-ring 1.3s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
+.agent-thinking-logo::after { border-color: color-mix(in srgb, var(--ag-2, var(--ag-1)) 70%, transparent); animation-delay: 0.22s; }
+.agent-thinking-word { display: inline-flex; align-items: baseline; font-size: 1em; color: var(--dim); white-space: nowrap; }
+.agent-morph-box { display: inline-block; text-align: center; transition: width 0.12s var(--ease-out); }
+.agent-morph-ch { display: inline-block; animation: ag-glyph 0.32s var(--ease-out); }
+@keyframes ag-beat { 0%, 100% { transform: scale(0.92); filter: drop-shadow(0 0 0 transparent); }
+  14% { transform: scale(1.16); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ag-1) 75%, transparent)); }
+  32% { transform: scale(0.98); } 46% { transform: scale(1.06); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ag-1) 50%, transparent)); } }
+@keyframes ag-ring { 0% { transform: scale(0.7); opacity: 0.9; } 70%, 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes ag-glyph { from { color: var(--ag-1); transform: translateY(-1.5px) scale(1.08); opacity: 0.55; } 45% { color: var(--ag-1); } }
 
 .agent-md > :first-child { margin-top: 0; }
 .agent-md > :last-child { margin-bottom: 0; }
@@ -1133,26 +1137,32 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-field.is-busy { border-color: color-mix(in srgb, var(--ag-1) 18%, var(--glass-edge)); box-shadow: inset 0 1px 0 var(--glass-shine), 0 10px 26px -16px var(--glass-drop), 0 0 22px -8px color-mix(in srgb, var(--ag-1) 55%, transparent); }
 .agent-field.is-busy::before { opacity: 1; animation: ag-spin 2.6s linear infinite; }
 .agent-field:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-.agent-input { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon); }
+.agent-input { flex: none; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon); }
+.agent-field.has-caret .agent-input { caret-color: transparent; }
+.agent-field > .rich-caret { background: var(--neon); }
 .agent-input::placeholder { color: color-mix(in srgb, var(--faint) 55%, transparent); }
 /* Under the text, inside the same box: Edit and the model on the left, send on the right. */
-.agent-bar { display: flex; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--faint); }
+.agent-bar { display: flex; align-items: center; gap: 5px; margin-left: -5px; font-size: 11px; color: var(--faint); }
 .agent-edit, .agent-model { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-edit:hover, .agent-model:hover, .agent-model.is-open { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .agent-model-wrap { position: relative; min-width: 4.5em; flex: 0 1 auto; display: flex; }
 /* A narrow bar keeps the model's name whole: Edit, the effort and Fast drop their words and keep their marks. */
 .agent-bar { container-type: inline-size; }
 @container (max-width: 300px) { .agent-bar .agent-word { display: none; } }
+/* Fast and Thinking are on/off marks, so they give up their words first: lit or not says enough. */
+@container (max-width: 400px) { .agent-bar .agent-fast .agent-word { display: none; } }
 /* Effort and speed of the chosen model, when it comes in several (Cursor, Antigravity). */
 .agent-effort, .agent-fast { flex: none; display: flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-effort:hover, .agent-fast:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
-.agent-effort-bars { display: flex; align-items: flex-end; gap: 1.5px; height: 9px; }
-.agent-effort-bars i { width: 2px; border-radius: 1px; background: color-mix(in srgb, currentColor 30%, transparent); transition: background-color 0.2s; }
+.agent-effort-bars { display: flex; align-items: flex-end; gap: 2px; height: 11px; translate: 0 -1px; }
+.agent-effort-bars i { width: 2.5px; border-radius: 1px; background: color-mix(in srgb, currentColor 30%, transparent); transition: background-color 0.2s; }
 .agent-effort-bars i:nth-child(1) { height: 35%; } .agent-effort-bars i:nth-child(2) { height: 50%; } .agent-effort-bars i:nth-child(3) { height: 65%; }
 .agent-effort-bars i:nth-child(4) { height: 80%; } .agent-effort-bars i:nth-child(n+5) { height: 100%; }
 .agent-effort-bars i.is-on { background: var(--ag-1, var(--accent)); }
-.agent-fast.is-on { color: var(--ag-1, var(--accent)); }
+.agent-fast.is-on { color: var(--ag-1, var(--accent)); background: color-mix(in srgb, var(--ag-1, var(--accent)) 14%, transparent); }
+.agent-fast.is-on:hover { color: var(--ag-1, var(--accent)); background: color-mix(in srgb, var(--ag-1, var(--accent)) 20%, transparent); }
 .agent-fast svg { fill: currentColor; stroke: none; }
+.agent-think svg { fill: none; stroke: currentColor; }
 .agent-model { max-width: 100%; }
 .agent-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agent-model svg { flex: none; transform: rotate(-90deg); opacity: 0.7; transition: transform 0.2s var(--ease-out); }
@@ -1184,8 +1194,8 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-send:disabled { opacity: 0.35; cursor: default; }
 .agent-send.is-stop { background: var(--ag-1); color: var(--editor-bg); }
 @media (prefers-reduced-motion: reduce) {
-  .agent-thinking-logo, .tint-claude .agent-thinking-logo svg, .agent-thinking-word, .agent-field.is-busy::before, .agent-menu { animation: none; }
-  .agent-thinking-word { color: var(--ag-1); background: none; }
+  .agent-thinking-logo, .agent-thinking-logo::before, .agent-thinking-logo::after, .agent-morph-ch, .agent-field.is-busy::before, .agent-menu { animation: none; }
+  .agent-thinking-word { color: var(--ag-1); }
 }
 .top-btn.view-agent.is-on { color: var(--text); }
 
@@ -1221,10 +1231,42 @@ html.is-glass .divider.is-row::after { background: linear-gradient(to bottom, tr
 html.is-glass .divider.is-col::after { background: linear-gradient(to right, transparent, var(--g-edge) 14%, var(--g-edge) 86%, transparent); }
 html.is-glass .divider:hover::after, html.is-glass body.is-resizing .divider:active::after { background: var(--accent); }
 /* Terminal tabs get nothing of their own here: a terminal's tab is always the colour of the terminal under it. */
-html.is-glass :is(.palette, .counts-pop, .hidden-pop, .link-box, .toast, .update-notice) {
-  background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), var(--g-fill);
-  border-color: var(--g-edge); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow: inset 0 1px 0 var(--g-shine), 0 18px 50px -14px var(--g-drop); }
-html.is-glass .palette { border-radius: 14px; background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 74%, transparent); }
-html.is-glass :is(.counts-pop, .hidden-pop, .link-box, .toast, .update-notice) { border-radius: 11px; }
 html.is-glass .rich pre { background: color-mix(in srgb, var(--bg-deep) 55%, transparent); border-color: var(--g-edge); border-radius: 10px; box-shadow: inset 0 1px 0 var(--g-shine); }
+
+/* ---------- Floating cards are glass, always (in or out of Liquid glass mode) ----------
+   Hover cards, the update notice, toasts, pop-ups, find and ask boxes, the palette: a see-through fill that blurs
+   what is behind it, a lit top edge and a soft shadow, like the agent panel's box. Their text is in the interface's
+   sans, at full contrast (placeholders and shortcut hints stay grey); footnote cards keep the notes' font and colour, since what they show is note text. */
+:root { --float-fill: color-mix(in srgb, var(--surface) 60%, transparent); --float-edge: color-mix(in srgb, var(--text) 12%, transparent);
+  --float-shine: color-mix(in srgb, #fff 10%, transparent); --float-drop: rgb(0 0 0 / 0.45); --float-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --float-bg: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), var(--float-fill); }
+html[data-theme="light"] { --float-fill: color-mix(in srgb, var(--surface) 66%, transparent); --float-shine: rgb(255 255 255 / 0.85); --float-drop: rgb(0 0 0 / 0.14);
+  --float-hover: color-mix(in srgb, var(--text) 6%, transparent); }
+:is(.palette, .tooltip, .update-notice, .toast, .counts-pop, .hidden-pop, .fn-pop, .link-box, .findbar, .ask-box, .changes-bar, .tree-drag) {
+  background: var(--float-bg); border: 1px solid var(--float-edge); border-radius: 11px;
+  -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: inset 0 1px 0 var(--float-shine), 0 18px 50px -14px var(--float-drop); }
+:is(.palette, .tooltip, .update-notice, .toast, .counts-pop, .hidden-pop, .link-box, .findbar, .ask-box, .changes-bar, .tree-drag) { color: var(--text); font-family: var(--ui); }
+:is(.palette, .hidden-pop) :is(.palette-row, .hidden-row) { color: var(--text); }
+.palette { border-radius: 14px; background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 74%, transparent); }
+.tooltip, .tree-drag { border-radius: 8px; }
+.ask-box.is-typing { background: var(--float-bg); }
+:is(.hidden-row:hover, .findbar button:hover, .update-x:hover, .palette-row.is-selected) { background: var(--float-hover); }
+
+/* ---------- The window's own edge is glass too, always ----------
+   A lit line along the top and faint edges down the sides and across the bottom, all fading out before the
+   corners (so they never fight the rounded window corners macOS draws). The tab row's underline, the
+   navigator's edge and the dividers between panes are soft light that fades at their ends, as in glass mode. */
+:root { --rim-shine: color-mix(in srgb, #fff 14%, transparent); --rim-edge: color-mix(in srgb, var(--text) 10%, transparent); --soft-line: color-mix(in srgb, var(--text) 12%, transparent); }
+html[data-theme="light"] { --rim-shine: rgb(255 255 255 / 0.9); --rim-edge: color-mix(in srgb, var(--text) 12%, transparent); }
+.app::after { content: ""; position: absolute; inset: 0; z-index: 40; pointer-events: none;
+  background:
+    linear-gradient(to right, transparent, var(--rim-shine) 10%, var(--rim-shine) 90%, transparent) top / 100% 1px no-repeat,
+    linear-gradient(to bottom, transparent, var(--rim-edge) 3%, var(--rim-edge) 55%, transparent) left / 1px 100% no-repeat,
+    linear-gradient(to bottom, transparent, var(--rim-edge) 3%, var(--rim-edge) 55%, transparent) right / 1px 100% no-repeat,
+    linear-gradient(to right, transparent, var(--rim-edge) 10%, var(--rim-edge) 90%, transparent) bottom / 100% 1px no-repeat; }
+.topbar { border-image: linear-gradient(to right, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
+.sidebar-slot.is-open { border-image: linear-gradient(to bottom, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
+.divider.is-row::after { background: linear-gradient(to bottom, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }
+.divider.is-col::after { background: linear-gradient(to right, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }
+.divider:hover::after, body.is-resizing .divider:active::after { background: var(--accent); }

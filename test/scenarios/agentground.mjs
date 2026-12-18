@@ -54,33 +54,41 @@ export default async function ({ page, run, work, shot }) {
     return m && { rows: [...m.querySelectorAll('.agent-menu-row')].map((r) => r.textContent), ticked: m.querySelector('.agent-menu-row.is-on')?.textContent, above: m.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top, focus: document.activeElement?.classList.contains('agent-menu-find') };
   });
   check('the model button opens a list of models above it', menu && menu.rows.length > 1 && menu.above, JSON.stringify(menu));
-  check('the chosen one is ticked and its search box has the keyboard', menu?.ticked === 'Default' && menu?.focus, JSON.stringify(menu));
+  check('the chosen one is ticked and its search box has the keyboard', menu?.ticked === 'Claude Fable 5.2' && menu?.focus, JSON.stringify(menu));
   await page.screenshot({ path: `${process.env.SHOTS}/agentground-menu.png`, clip });
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await at(300);
   const picked = await page.evaluate(() => ({ menu: !!document.querySelector('.agent-menu'), label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude, focus: document.activeElement?.classList.contains('agent-input') }));
-  check('arrows and Enter pick a model and close the list', !picked.menu && picked.label === menu?.rows[2] && !!picked.model && picked.focus, JSON.stringify(picked));
+  check('arrows and Enter pick a model and close the list', !picked.menu && picked.label === menu?.rows[2]?.replace(/^Claude /, '') && !!picked.model && picked.focus, JSON.stringify(picked));
   await page.click('.agent-model'); await at(250);
   await page.click('.agent-menu-row:nth-of-type(1)'); await at(250);
   const clicked = await page.evaluate(() => ({ menu: !!document.querySelector('.agent-menu'), label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude }));
-  check('clicking a model picks it', !clicked.menu && clicked.label === menu?.rows[0] && clicked.model === '', JSON.stringify(clicked));
+  check('clicking a model picks it', !clicked.menu && clicked.label === 'Fable 5.2' && clicked.model === 'claude-fable-5-2', JSON.stringify(clicked));
+  // A narrow sidebar: opening the list must not slide the sidebar sideways, and the list stays inside it.
+  await page.evaluate(() => window.__chat.setState({ width: 250 })); await at(400);
+  const before = await page.evaluate(() => document.querySelector('.agent-panel').getBoundingClientRect().left);
+  await page.click('.agent-model'); await at(300);
+  const still = await page.evaluate(() => ({ left: document.querySelector('.agent-panel').getBoundingClientRect().left, scroll: document.querySelector('.agent-clip').scrollLeft, menuRight: document.querySelector('.agent-menu')?.getBoundingClientRect().right, edge: document.querySelector('.agent-panel').getBoundingClientRect().right }));
+  check('opening the model list leaves the sidebar in place', Math.abs(still.left - before) < 0.5 && still.scroll === 0 && still.menuRight <= still.edge, JSON.stringify({ before, ...still }));
+  await page.keyboard.press('Escape'); await at(200);
+  await page.evaluate(() => window.__chat.setState({ width: null })); await at(400);
   await page.click('.agent-model'); await at(250);
   await page.click('.agent-menu-row:nth-of-type(3)'); await at(250);
   const clicked2 = await page.evaluate(() => ({ label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude }));
-  check('clicking another model picks that one', clicked2.label === menu?.rows[2] && !!clicked2.model, JSON.stringify(clicked2));
+  check('clicking another model picks that one', clicked2.label === menu?.rows[2]?.replace(/^Claude /, '') && !!clicked2.model, JSON.stringify(clicked2));
   // Only the chosen agent's models are listed; Claude Code's carry their version numbers.
   await page.click('.agent-model'); await at(1500);
   const groups = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-group')].map((g) => ({ head: g.querySelector('.agent-menu-head')?.textContent, rows: [...g.querySelectorAll('.agent-menu-row')].map((r) => r.textContent) })));
   check('the list holds only the chosen agent\'s models', groups.length === 1 && /^Claude Code/.test(groups[0].head), JSON.stringify(groups));
-  check('Claude Code\'s models show their numbers', ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'].every((n) => groups[0]?.rows.includes(n)), JSON.stringify(groups[0]?.rows));
-  await page.click('.agent-menu-row:nth-of-type(3)'); await at(300); // Opus 5.5
+  check('Claude Code\'s models show their numbers', ['Claude Fable 5.2', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5'].every((n) => groups[0]?.rows.includes(n)), JSON.stringify(groups[0]?.rows));
+  await page.evaluate(() => [...document.querySelectorAll('.agent-menu-row')].find((r) => r.textContent === 'Claude Opus 5.5')?.click()); await at(300);
   const opus = await page.evaluate(() => ({ effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast') }));
   check('Opus has an effort button and a Fast button', !!opus.effort && opus.fast, JSON.stringify(opus));
   await page.click('.agent-effort'); await page.click('.agent-effort'); await page.click('.agent-fast'); await at(200);
   const tuned = await page.evaluate(() => ({ tune: window.__chat.getState().tune?.claude, model: window.__chat.getState().models?.claude }));
-  check('effort and fast are kept for Claude Code', tuned.model === 'claude-opus-5-5' && tuned.tune?.effort === 'medium' && tuned.tune?.fast === true, JSON.stringify(tuned));
-  await page.click('.agent-model'); await at(300); await page.click('.agent-menu-row:nth-of-type(4)'); await at(300); // Sonnet 5.5
+  check('effort and fast are kept for Claude Code', tuned.model === 'claude-opus-5-5' && tuned.tune?.effort === 'max' && tuned.tune?.fast === true, JSON.stringify(tuned));
+  await page.click('.agent-model'); await at(300); await page.evaluate(() => [...document.querySelectorAll('.agent-menu-row')].find((r) => r.textContent === 'Claude Sonnet 5.5')?.click()); await at(300);
   const sonnet = await page.evaluate(() => ({ effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast') }));
-  check('Sonnet keeps the effort and has no Fast button', /Medium/.test(sonnet.effort ?? '') && !sonnet.fast, JSON.stringify(sonnet));
+  check('Sonnet keeps the effort and has no Fast button', /Max/.test(sonnet.effort ?? '') && !sonnet.fast, JSON.stringify(sonnet));
   await page.screenshot({ path: `${process.env.SHOTS}/agentground-claude-bar.png`, clip });
   // Codex: its catalog's efforts and Fast tier.
   await page.click('.agent-provider:nth-child(2)'); await at(5000);
@@ -129,7 +137,7 @@ export default async function ({ page, run, work, shot }) {
       const logo = document.querySelector('.agent-thinking-logo'); const ring = getComputedStyle(document.querySelector('.agent-field'), '::before');
       return { logo: logo && getComputedStyle(logo).color, anim: logo && getComputedStyle(logo).animationName, ring: ring.opacity, ringAnim: ring.animationName, word: document.querySelector('.agent-thinking-word')?.textContent };
     });
-    check(`${provider}: thinking shows in its colours with a running ring`, w.word === 'Thinking' && w.anim === 'ag-breathe' && w.ring === '1' && w.ringAnim === 'ag-spin', JSON.stringify(w));
+    check(`${provider}: thinking shows in its colours with a running ring`, w.word === 'Thinking' && w.anim === 'ag-beat' && w.ring === '1' && w.ringAnim === 'ag-spin', JSON.stringify(w));
     await page.screenshot({ path: `${process.env.SHOTS}/agentground-busy-${provider}.png`, clip });
   }
   await page.evaluate(() => { const c = window.__chat.getState(); window.__chat.setState({ provider: 'claude', turn: null, messages: c.messages.filter((m) => !m.pending) }); });

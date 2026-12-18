@@ -122,8 +122,6 @@ While an agent works, its logo pulses in its own colours, "Thinking" shimmers in
 
 Settings > Appearance has a Transparency slider (0–70%) for how much of the desktop shows through the window, and Liquid glass mode. Past 10%, and always in glass mode, the window blurs the desktop with macOS's clear HUD glass rather than its usual grey, so it gets clearer without the theme's colour going grey. Glass makes everything a little more see-through, editors included. It also turns lines into soft light that fades at the ends, and puts the palette and pop-ups behind frosted glass with a lit top edge. A terminal's tab is always the colour of its terminal. Light themes stay solid unless glass is on. Both are in the palette too ("Window transparency", "Liquid glass mode").
 
-
-
 ⌘G shows every note in the project as a point and every link between notes as a line. Linked notes pull together, lone notes settle in the gaps, and a note's colour comes from its folder. Scroll to zoom, drag to move, click a note to open it, and type in the box to find one.
 
 ## Your own commands
