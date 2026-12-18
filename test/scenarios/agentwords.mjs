@@ -1,6 +1,6 @@
 // AI sidebar: a streaming reply's characters fade in one after another, very fast, and one still fading carries on when
 // more text arrives; a finished reply shown later appears at once. The working logo beats like a heart, with no rings,
-// beside a lowercase word that starts at "thinking" and changes now and then.
+// beside a lowercase word picked for each turn.
 export default async function ({ page, run, work, shot }) {
   const at = (ms) => page.waitForTimeout(ms);
   const checks = [];
@@ -25,11 +25,17 @@ export default async function ({ page, run, work, shot }) {
   check('logo beats', thinking?.anim === 'ag-beat' && parseFloat(thinking.dur) >= 1.4, JSON.stringify(thinking));
   check('no rings round the logo', thinking && (thinking.ring === 'none' || thinking.ring === 'normal'), thinking?.ring);
   await shot('agentwords-thinking');
-  const words = [await page.evaluate(() => document.querySelector('.agent-thinking-word')?.getAttribute('aria-label'))];
+  const word = () => page.evaluate(() => document.querySelector('.agent-thinking-word')?.getAttribute('aria-label'));
+  const w0 = await word();
   await at(4500);
-  words.push(await page.evaluate(() => document.querySelector('.agent-thinking-word')?.getAttribute('aria-label')));
-  check('starts at "thinking", lowercase', words[0] === 'thinking', words[0]);
-  check('changes to another cheeky word', words[1] && words[1] !== 'thinking' && /^[a-z-]+$/.test(words[1]), words[1]);
+  check('one lowercase word for the whole turn', /^[a-z-]+$/.test(w0 || '') && (await word()) === w0, `${w0} → ${await word()}`);
+  // Other turns (other reply ids) get other words.
+  const seen = new Set();
+  for (const id of ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8']) {
+    await page.evaluate((id) => window.__chat.setState({ messages: [{ id, role: 'agent', provider: 'claude', at: Date.now(), pending: true, items: [] }] }), id);
+    await at(120); seen.add(await word());
+  }
+  check('each turn picks its own word', seen.size >= 3, [...seen].join(', '));
 
   await set(true, 'The plan has two items');
   const first = await page.evaluate(() => [...document.querySelectorAll('.agent-msg, .agent-md')].length && [...document.querySelectorAll('.agent-md')].map((m) => m.querySelectorAll('.agent-w').length));

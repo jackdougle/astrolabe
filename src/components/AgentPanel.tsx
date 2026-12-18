@@ -233,7 +233,7 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
     <div className={`agent-msg is-agent tint-${m.provider}${m.pending ? ' is-pending' : ''}`}>
       {showName && <div className="agent-name">{providerName(m.provider)}</div>}
       {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} />)}
-      {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} />}
+      {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} id={m.id} />}
       {m.error && <div className="agent-error">{m.error}</div>}
       {!m.pending && <MessageActions m={m} />}
     </div>
@@ -344,27 +344,21 @@ function MorphWord({ text }: { text: string }) {
   );
 }
 
-/** What the working line says: "thinking" first, then now and then another, chosen at random. */
+/** What the working line says: one of these, picked for each turn (by its reply's id, so it stays put for the whole
+    turn, even if the sidebar is closed and opened again). */
 const WORKING_WORDS = ['thinking', 'slopping', 'scheming', 'uplifting', 'tokenmaxxing', 'cooking', 'yapping', 'vibing', 'bikeshedding',
   'yak-shaving', 'hallucinating', 'overfitting', 'glazing', 'confabulating', 'doomscrolling'];
-const WORD_HOLD = [2600, 4200]; // ms a word stays, at least and at most
+function workingWord(id: string) {
+  let h = 0;
+  for (const ch of id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return WORKING_WORDS[Math.abs(h) % WORKING_WORDS.length];
+}
 
-/** While an agent works and has said nothing yet: its logo beating like a heart in its own colour, and a word
-    ("thinking", then others at random) changing font letter by letter. */
-function Thinking({ provider }: { provider: ProviderId }) {
+/** While an agent works and has said nothing yet: its logo beating like a heart in its own colour, and the turn's
+    word changing font letter by letter. */
+function Thinking({ provider, id }: { provider: ProviderId; id: string }) {
   const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
-  const [word, setWord] = useState(WORKING_WORDS[0]);
-  useEffect(() => {
-    let t = 0;
-    const next = () => {
-      t = window.setTimeout(() => {
-        setWord((w) => { const rest = WORKING_WORDS.filter((x) => x !== w); return rest[Math.floor(Math.random() * rest.length)]; });
-        next();
-      }, WORD_HOLD[0] + Math.random() * (WORD_HOLD[1] - WORD_HOLD[0]));
-    };
-    next();
-    return () => window.clearTimeout(t);
-  }, []);
+  const word = workingWord(id);
   return (
     <div className="agent-thinking" role="status" aria-label="Working">
       <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
