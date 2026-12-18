@@ -11,6 +11,7 @@ import { focusedId } from '../lib/store';
 import { Icon } from './Icons';
 import { tip } from './Tooltip';
 import { glideCaret } from '../lib/textCaret';
+import { fileIconName } from '../lib/fileIcons';
 
 // The AI sidebar (⌘R, or ⌃⌘I): a conversation with an agent along the right of the window, beside everything else. It
 // opens like the navigator's drawer, from the other side, 35% of the editors' width until dragged to another width.
@@ -232,7 +233,7 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
   return (
     <div className={`agent-msg is-agent tint-${m.provider}${m.pending ? ' is-pending' : ''}`}>
       {showName && <div className="agent-name">{providerName(m.provider)}</div>}
-      {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} />)}
+      {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} provider={m.provider} />)}
       {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} id={m.id} />}
       {m.error && <div className="agent-error">{m.error}</div>}
       {!m.pending && <MessageActions m={m} />}
@@ -486,10 +487,30 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
   );
 }
 
-function ItemView({ it, live }: { it: Item; live: boolean }) {
-  if (it.kind === 'tool') {
-    return <div className="agent-tool"><span className="agent-tool-name">{it.name}</span>{it.detail && <span className="agent-tool-detail">{tildify(it.detail)}</span>}</div>;
-  }
+// Tools that work on one file (their detail is its path), that run a shell command, and that hand work to a subagent.
+const FILE_TOOLS = /^(read|edit|multiedit|write|create|delete|notebookedit|view_file|replace_file_content|write_to_file|edit_file|read_file|delete_file|readtoolcall|edittoolcall)$/i;
+const SHELL_TOOLS = /^(bash|shell|run_command|run_terminal_cmd|terminal|exec|command)$/i;
+const SUBAGENT_TOOLS = /^(task|agent|subagent|spawn_?agent|delegate|browser_subagent)$/i;
+
+/** A tool step: a greyed mark for what it worked on (the file's language, or the shell for a command), its name and
+ *  what it was used on. A subagent shows only the agent's logo and what it was asked to do. */
+function ToolView({ it, provider }: { it: Extract<Item, { kind: 'tool' }>; provider: ProviderId }) {
+  const sub = SUBAGENT_TOOLS.test(it.name);
+  const mark = sub ? PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent'
+    : SHELL_TOOLS.test(it.name) ? 'langShell'
+    : FILE_TOOLS.test(it.name) && it.detail ? fileIconName(it.detail)
+    : null;
+  return (
+    <div className={`agent-tool${sub ? ' is-sub' : ''}`}>
+      <span className="agent-tool-mark">{mark && <Icon name={mark} size={12} />}</span>
+      {!sub && <span className="agent-tool-name">{it.name}</span>}
+      {it.detail && <span className="agent-tool-detail">{FILE_TOOLS.test(it.name) ? tildify(it.detail) : it.detail}</span>}
+    </div>
+  );
+}
+
+function ItemView({ it, live, provider }: { it: Item; live: boolean; provider: ProviderId }) {
+  if (it.kind === 'tool') return <ToolView it={it} provider={provider} />;
   return <Markdown text={it.text} live={live} />;
 }
 
