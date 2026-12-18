@@ -1132,6 +1132,8 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-quote-text { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .agent-name { font-size: 11px; color: var(--faint); margin-bottom: 3px; letter-spacing: 0.02em; }
 .agent-tool { display: flex; gap: 7px; align-items: baseline; margin: 3px 0; font: 500 11px/1.5 var(--mono); color: var(--faint); min-width: 0; }
+/* A run of tool steps stands apart from the reply's text above and below it. */
+.agent-tool + .agent-md, .agent-md + .agent-tool { margin-top: 12px; }
 /* What the step worked on, greyed: the file's language, the shell, or (for a subagent) the agent's logo. */
 .agent-tool-mark { flex: none; align-self: center; display: grid; place-items: center; width: 12px; height: 12px; color: var(--faint); opacity: 0.8; }
 .agent-tool-name { flex: none; color: var(--dim); }

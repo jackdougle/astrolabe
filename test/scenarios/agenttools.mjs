@@ -29,6 +29,8 @@ export default async function ({ page, run, work, shot }) {
   check('python and typescript marks differ', rows[0]?.svg !== rows[1]?.svg);
   check('a search has no mark', rows[4]?.svg === 0);
   check('subagent: logo only, no name', rows[5]?.sub && rows[5].svg > 0 && rows[5].name === null && rows[5].detail === 'Find where tabs are drawn', JSON.stringify(rows[5]));
+  const gap = await page.evaluate(() => { const t = [...document.querySelectorAll('.agent-tool')].at(-1), m = t.nextElementSibling; return Math.round(m.getBoundingClientRect().top - t.getBoundingClientRect().bottom); });
+  check('room between the tool steps and the text', gap >= 12, `${gap}px`);
   await shot('agenttools');
   console.log(`${checks.filter(Boolean).length}/${checks.length} checks passed`);
 }
