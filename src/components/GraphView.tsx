@@ -375,7 +375,7 @@ export function GraphView({ root }: { root: string }) {
             else if (e.key === 'Enter' && found.length) { e.preventDefault(); useStore.getState().openFile(found[0].path, null, e.metaKey ? { beside: 'right' } : undefined); }
           }} />
         <span className="graph-count">{graph ? `${query.trim() ? `${found.length} of ` : ''}${graph.nodes.length} notes, ${graph.links.length} links` : ''}</span>
-        <button className="top-btn" {...tip('Read the notes again')} onClick={() => setScan((n) => n + 1)}><Icon name="refresh" size={14} /></button>
+        <button className="top-btn" {...tip('Refresh')} onClick={() => setScan((n) => n + 1)}><Icon name="refresh" size={14} /></button>
       </div>
       {tops.length > 1 && (
         <div className="graph-key">

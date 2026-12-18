@@ -54,7 +54,7 @@ export default async function ({ page, shot, run, type, work }) {
   await shot(uploading ? 'images-uploaded' : 'images');
 
   if (uploading) {
-    await page.keyboard.press('Meta+Shift+p'); await page.waitForTimeout(400); await type('Upload the pictures'); await page.waitForTimeout(300); await page.keyboard.press('Enter'); await page.waitForTimeout(1500);
+    await page.keyboard.press('Meta+Shift+p'); await page.waitForTimeout(400); await type('Upload note images'); await page.waitForTimeout(300); await page.keyboard.press('Enter'); await page.waitForTimeout(1500);
     console.log('"Upload the pictures in this note":', JSON.stringify(await toast()), '\n  file:', JSON.stringify(await saved()));
     await page.keyboard.press('Meta+z'); await page.waitForTimeout(400);
   }

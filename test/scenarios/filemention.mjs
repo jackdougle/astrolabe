@@ -82,10 +82,10 @@ export default async function ({ page, shot, type, run, work }) {
   ok('3 title off', JSON.stringify(await marks()) === '{"title":0,"wires":0}', JSON.stringify(await marks()));
   ok('3 saved to the settings file', /"noteTitle":\s*false/.test(fs.readFileSync(path.join(work, '..', 'settings.json'), 'utf8')) && /"titleWires":\s*false/.test(fs.readFileSync(path.join(work, '..', 'settings.json'), 'utf8')));
   await page.evaluate(() => window.__store.getState().openPalette('settings')); await at(300);
-  await page.click('.palette-row:has-text("Appearance and themes")'); await at(300);
+  await page.click('.palette-row:has-text("Appearance")'); await at(300);
   const rows = await page.evaluate(() => [...document.querySelectorAll('.palette-row')].map((r) => r.textContent).filter((t) => /title|Wire|Starfield/.test(t)));
   ok('3 both are in the settings palette, under Appearance', rows.length === 3, JSON.stringify(rows));
-  await page.click('.palette-row:has-text("File name as a title")'); await at(300);
+  await page.click('.palette-row:has-text("Note title")'); await at(300);
   ok('3 a click there turns the title back on', (await marks()).title === 1, JSON.stringify(await marks()));
   await page.keyboard.press('Escape'); await at(200); await page.keyboard.press('Escape'); await at(300); // back to Settings, then closed
   await page.evaluate(() => window.__store.getState().updateSettings({ noteTitle: true, titleWires: true })); await at(400);

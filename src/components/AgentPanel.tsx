@@ -115,7 +115,7 @@ function Panel({ open }: { open: boolean }) {
             </div>
             <div className="agent-actions">
               <button className="top-btn" {...tip('New conversation', 'agent.new')} onClick={() => { newChat(); input.current?.focus(); }}><Icon name="plus" size={15} /></button>
-              <button className="top-btn" {...tip('Hide the AI sidebar', 'agent.toggle')} onClick={() => { setOpen(false); back(); }}><Icon name="x" size={14} /></button>
+              <button className="top-btn" {...tip('Hide sidebar', 'agent.toggle')} onClick={() => { setOpen(false); back(); }}><Icon name="x" size={14} /></button>
             </div>
           </div>
           <div className="agent-log" ref={log} onScroll={onScroll} onClick={onLogClick}>
@@ -135,7 +135,7 @@ function Panel({ open }: { open: boolean }) {
             {chat.quote && (
               <div className="agent-chip">
                 <span className="agent-chip-text">{where(chat.quote.path, chat.quote.lines)}: {chat.quote.passage.replace(/\s+/g, ' ').slice(0, 80)}</span>
-                <button className="agent-chip-x" {...tip('Leave this passage out')} onClick={() => setQuote(null)}><Icon name="x" size={11} /></button>
+                <button className="agent-chip-x" {...tip('Remove')} onClick={() => setQuote(null)}><Icon name="x" size={11} /></button>
               </div>
             )}
             <div className={`agent-field${busy ? ' is-busy' : ''}`}>
@@ -150,7 +150,7 @@ function Panel({ open }: { open: boolean }) {
                 }} />
               <div className="agent-bar">
                 <button className={`agent-edit${chat.edit ? ' is-on' : ''}`} aria-pressed={chat.edit}
-                  {...tip(chat.edit ? 'The agent can change files (changes to an open file wait for you to accept them). Click for read only' : 'Read only. Click to let the agent change files')}
+                  {...tip(chat.edit ? 'Can edit files' : 'Read only')}
                   onClick={() => { setEdit(!chat.edit); input.current?.focus(); }}><Icon name="note" size={12} /><span className="agent-word">Edit</span></button>
                 <ModelMenu provider={chat.provider} label={model} done={() => input.current?.focus()} />
                 <Variants provider={chat.provider} done={() => input.current?.focus()} />
@@ -347,7 +347,7 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   return (
     <div className="agent-model-wrap" ref={box}>
       <button className={`agent-model${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
-        {...(open ? {} : tip(`${label}: ${providerName(provider)} model (⇧⇥ for the next)`))}
+        {...(open ? {} : tip(`Model (⇧⇥ next)`))}
         onClick={() => { if (open) { setOpenMenu(false); done(); } else setOpenMenu(true); }}>
         <span className="agent-model-name">{shortModelName(label)}</span><Icon name="chevron" size={10} />
       </button>
@@ -397,7 +397,7 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
   return (
     <>
       {v.efforts.length > 1 && (
-        <button className="agent-effort" {...tip(`Effort: ${effortName(v.effort)} (of ${v.efforts.map(effortName).join(', ')}). Click for the next, right-click for the one before`)}
+        <button className="agent-effort" {...tip(`Effort: ${effortName(v.effort)}`)}
           onClick={() => { cycleEffort(1); done(); }} onContextMenu={(e) => { e.preventDefault(); cycleEffort(-1); done(); }}>
           <span className="agent-effort-bars" data-level={Math.max(0, v.efforts.indexOf(v.effort))} data-of={v.efforts.length}>
             {v.efforts.map((e, i) => <i key={e || 'std'} className={i <= v.efforts.indexOf(v.effort) ? 'is-on' : ''} />)}
@@ -406,11 +406,11 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
         </button>
       )}
       {v.canFast && (
-        <button className={`agent-fast${v.fast ? ' is-on' : ''}`} aria-pressed={v.fast} {...tip(v.fast ? 'Fast is on. Click for standard speed' : 'Click for the fast version')}
+        <button className={`agent-fast${v.fast ? ' is-on' : ''}`} aria-pressed={v.fast} {...tip(v.fast ? 'Fast on' : 'Fast off')}
           onClick={() => { toggleFast(); done(); }}><Icon name="bolt" size={13} /><span className="agent-word">Fast</span></button>
       )}
       {v.canThink && (
-        <button className={`agent-fast agent-think${v.thinking ? ' is-on' : ''}`} aria-pressed={v.thinking} {...tip(v.thinking ? 'Thinking is on. Click for the version without it' : 'Click for the thinking version')}
+        <button className={`agent-fast agent-think${v.thinking ? ' is-on' : ''}`} aria-pressed={v.thinking} {...tip(v.thinking ? 'Thinking on' : 'Thinking off')}
           onClick={() => { toggleThinking(); done(); }}><Icon name="brain" size={12} /><span className="agent-word">Thinking</span></button>
       )}
     </>

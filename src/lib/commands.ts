@@ -364,8 +364,8 @@ function hideHint() {
 
 export const commands: Command[] = [
   // In the editor, ⌘T means "new note here"; in a terminal it means "new tab".
-  { id: 'note.new', title: 'New note beside this file', keys: ['cmd+t'], when: () => !!editor()?.active, run: () => newFileBeside(editor()!.active!) },
-  { id: 'note.newInRepo', title: 'New note in this project', keys: ['cmd+n'], run: async () => {
+  { id: 'note.new', title: 'New note here', keys: ['cmd+t'], when: () => !!editor()?.active, run: () => newFileBeside(editor()!.active!) },
+  { id: 'note.newInRepo', title: 'New note in project', keys: ['cmd+n'], run: async () => {
     const res = await api.fs.newNote(projectRoot(), (S().settings.noteTemplate ?? '').trim());
     if (res.error) { S().showToast(`Could not create a note: ${res.error}`); return; }
     if (res.warning) S().showToast(`noteTemplate: ${res.warning}`, 7000);
@@ -373,8 +373,8 @@ export const commands: Command[] = [
     bus.emit('fs.changed');
   } },
   { id: 'tab.new', title: 'New terminal tab', keys: ['cmd+t'], run: () => { S().newTab(); refocus(); } },
-  { id: 'tab.reopen', title: 'Reopen what was closed last (tab, terminal, file or editor), where it was', keys: ['cmd+shift+t'], run: async () => { await S().reopenClosedTab(); refocus(); } },
-  { id: 'tab.close', title: 'Close tab (this file, or this tab with all its terminals)', keys: ['cmd+shift+w'], run: () => {
+  { id: 'tab.reopen', title: 'Reopen closed', keys: ['cmd+shift+t'], run: async () => { await S().reopenClosedTab(); refocus(); } },
+  { id: 'tab.close', title: 'Close tab', keys: ['cmd+shift+w'], run: () => {
     const e = editor();
     if (e?.active) closeFileTab(e.id, e.active);
     else { S().closeTab(S().activeTab); refocus(); }
@@ -387,35 +387,35 @@ export const commands: Command[] = [
   // ⌘U hides, ⇧⌘U unhides. (Not H or J keys: ⌘H and ⌥⌘H are macOS's own and hide the whole app or every other
   // one, which is another kind of hiding, and other apps take ⇧⌘J from anywhere.) The terminal is the one used
   // last in the tab in front, wherever the keyboard is, as long as the terminals are on screen.
-  { id: 'term.hide', title: 'Hide this terminal (it keeps running)', keys: ['cmd+u'], keyWhen: { 'cmd+u': () => !canUnderline() }, when: () => showing(S()) !== 'editor' && tabGroups(S()).some((t) => t.id === S().activeTab), run: () => {
+  { id: 'term.hide', title: 'Hide terminal', keys: ['cmd+u'], keyWhen: { 'cmd+u': () => !canUnderline() }, when: () => showing(S()) !== 'editor' && tabGroups(S()).some((t) => t.id === S().activeTab), run: () => {
     const before = hiddenTerms(S()).length;
     S().hideTerm(); refocus();
     if (hiddenTerms(S()).length > before) hideHint();
   } },
   // Pressed again with nothing hidden, it hides the ones it just brought back: a look at them and away again.
-  { id: 'term.showAll', title: 'Bring the hidden terminals back (again: hide them again)', keys: ['cmd+shift+u'], run: () => {
+  { id: 'term.showAll', title: 'Unhide terminals', keys: ['cmd+shift+u'], run: () => {
     if (hiddenTerms(S()).length) S().showAllTerms();
     else if (!S().hideAgain()) { S().showToast('No terminal is hidden'); return; }
     refocus();
   } },
-  { id: 'pane.splitRight', title: 'Split right: a new terminal', keys: ['cmd+d'], run: () => { S().split('row'); refocus(); } },
-  { id: 'pane.splitDown', title: 'Split down: a new terminal', keys: ['cmd+shift+d'], run: () => { S().split('col'); refocus(); } },
-  { id: 'pane.evenSplits', title: 'Toggle how a new terminal is sized: every terminal in the tab the same size, or half of the one in front', run: () => {
+  { id: 'pane.splitRight', title: 'Split right', keys: ['cmd+d'], run: () => { S().split('row'); refocus(); } },
+  { id: 'pane.splitDown', title: 'Split down', keys: ['cmd+shift+d'], run: () => { S().split('col'); refocus(); } },
+  { id: 'pane.evenSplits', title: 'Even splits on/off', run: () => {
     const even = !S().settings.evenSplits;
     S().updateSettings({ evenSplits: even });
     S().showToast(even ? 'New terminals: all the same size' : 'New terminals: halve the one in front');
   } },
   { id: 'pane.next', title: 'Next pane', keys: ['cmd+]'], when: () => !editor(), run: () => { S().cyclePane(1); refocus(); } },
   { id: 'pane.prev', title: 'Previous pane', keys: ['cmd+['], when: () => !editor(), run: () => { S().cyclePane(-1); refocus(); } },
-  { id: 'pane.left', title: 'Focus pane to the left', keys: ['cmd+alt+arrowleft'], run: () => focusDirection(-1, 0) },
-  { id: 'pane.right', title: 'Focus pane to the right', keys: ['cmd+alt+arrowright'], run: () => focusDirection(1, 0) },
+  { id: 'pane.left', title: 'Focus left pane', keys: ['cmd+alt+arrowleft'], run: () => focusDirection(-1, 0) },
+  { id: 'pane.right', title: 'Focus right pane', keys: ['cmd+alt+arrowright'], run: () => focusDirection(1, 0) },
   // In a file shown as text, ⌥⌘↑ and ⌥⌘↓ are the editor's: a second caret on the line above or below, as in VS Code.
   { id: 'pane.up', title: 'Focus pane above', keys: ['cmd+alt+arrowup'], keyWhen: { 'alt+cmd+arrowup': () => !inRaw() }, run: () => focusDirection(0, -1) },
   { id: 'pane.down', title: 'Focus pane below', keys: ['cmd+alt+arrowdown'], keyWhen: { 'alt+cmd+arrowdown': () => !inRaw() }, run: () => focusDirection(0, 1) },
   { id: 'pane.maximize', title: 'Maximize or restore pane', keys: ['cmd+shift+enter'], run: () => { S().toggleMaximize(); refocus(); } },
   // ⌘\ is VS Code's key for this. ⌘D and ⇧⌘D always make terminals.
-  { id: 'editor.splitRight', title: 'Split the editor: this file again in a second editor on the right', keys: ['cmd+\\'], when: () => !!editor()?.active, run: () => { S().splitEditor('right'); refocus(); } },
-  { id: 'editor.splitDown', title: 'Split the editor: this file again in a second editor below', keys: ['cmd+shift+\\'], when: () => !!editor()?.active, run: () => { S().splitEditor('bottom'); refocus(); } },
+  { id: 'editor.splitRight', title: 'Split editor right', keys: ['cmd+\\'], when: () => !!editor()?.active, run: () => { S().splitEditor('right'); refocus(); } },
+  { id: 'editor.splitDown', title: 'Split editor down', keys: ['cmd+shift+\\'], when: () => !!editor()?.active, run: () => { S().splitEditor('bottom'); refocus(); } },
   ...([-1, 1] as const).map((delta): Command => ({
     id: delta < 0 ? 'editor.back' : 'editor.forward',
     title: delta < 0 ? 'Go back after following a file link' : 'Go forward to the linked file',
@@ -425,14 +425,14 @@ export const commands: Command[] = [
     run: () => { S().stepLink(delta); refocus(); },
   })),
   // Obsidian's key for its graph.
-  { id: 'graph.open', title: 'Graph: show the notes of this project as a network', keys: ['cmd+g'], run: () => { S().openFile(GRAPH + projectRoot()); refocus(); } },
-  { id: 'pane.switchEditor', title: 'Switch between the editor and the terminal', keys: ['ctrl+`'], when: bothAreas, run: switchEditorTerminal },
+  { id: 'graph.open', title: 'Note graph', keys: ['cmd+g'], run: () => { S().openFile(GRAPH + projectRoot()); refocus(); } },
+  { id: 'pane.switchEditor', title: 'Editor/terminal switch', keys: ['ctrl+`'], when: bothAreas, run: switchEditorTerminal },
   // ⌘E shows the editors or puts them away. Unlike ⌃⌘F it never makes a file: with none open, the editor it shows asks for a name.
-  { id: 'editor.toggle', title: 'Show or hide the editor', keys: ['cmd+e'], run: () => { S().toggleEditors(); refocus(); } },
-  { id: 'editor.expand', title: 'Fill the window with the terminals or the editors, or put them side by side', keys: ['ctrl+cmd+f'], run: () => { toggleFull(); } },
-  { id: 'editor.swapSide', title: 'Switch displays (swap the sides the editors and the terminals are on)', keys: ['ctrl+cmd+s'], when: bothAreas, run: () => { S().setEditorSide('toggle'); refocus(); } },
-  { id: 'editor.left', title: 'Put the editor left of the terminals', keys: ['ctrl+cmd+arrowleft'], when: bothAreas, run: () => { S().setEditorSide('left'); refocus(); } },
-  { id: 'editor.right', title: 'Put the editor right of the terminals', keys: ['ctrl+cmd+arrowright'], when: bothAreas, run: () => { S().setEditorSide('right'); refocus(); } },
+  { id: 'editor.toggle', title: 'Toggle editor', keys: ['cmd+e'], run: () => { S().toggleEditors(); refocus(); } },
+  { id: 'editor.expand', title: 'Toggle full view', keys: ['ctrl+cmd+f'], run: () => { toggleFull(); } },
+  { id: 'editor.swapSide', title: 'Switch displays', keys: ['ctrl+cmd+s'], when: bothAreas, run: () => { S().setEditorSide('toggle'); refocus(); } },
+  { id: 'editor.left', title: 'Editor on left', keys: ['ctrl+cmd+arrowleft'], when: bothAreas, run: () => { S().setEditorSide('left'); refocus(); } },
+  { id: 'editor.right', title: 'Editor on right', keys: ['ctrl+cmd+arrowright'], when: bothAreas, run: () => { S().setEditorSide('right'); refocus(); } },
   { id: 'tab.next', title: 'Next terminal tab', keys: ['ctrl+tab', 'cmd+shift+]'], run: () => { S().cycleTab(1); refocus(); } },
   { id: 'tab.prev', title: 'Previous terminal tab', keys: ['ctrl+shift+tab', 'cmd+shift+['], run: () => { S().cycleTab(-1); refocus(); } },
   ...Array.from({ length: 9 }, (_, i): Command => ({
@@ -447,9 +447,9 @@ export const commands: Command[] = [
   })),
   // ⌘B is the navigator everywhere, a rendered note included (bold there is ** typed, or * twice over a selection).
   // ⌘L everywhere. ⌘B too, except in a rendered note, where it makes the text bold (Milkdown's own key).
-  { id: 'sidebar.toggle', title: 'Show or hide the file navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
+  { id: 'sidebar.toggle', title: 'Toggle navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
   // The AI sidebar on the right (agent.ts). Opening it with text selected in a note brings that passage along.
-  { id: 'agent.toggle', title: 'Show or hide the AI sidebar', keys: ['cmd+r', 'ctrl+cmd+i'], run: () => {
+  { id: 'agent.toggle', title: 'Toggle AI sidebar', keys: ['cmd+r', 'ctrl+cmd+i'], run: () => {
     const chat = agentChat();
     const inPanel = !!(document.activeElement as HTMLElement | null)?.closest?.('.agent-panel');
     if (chat.open && inPanel) { setAgentOpen(false); refocus(); return; }
@@ -458,65 +458,65 @@ export const commands: Command[] = [
     window.setTimeout(() => window.dispatchEvent(new Event('agent:focus')), 0);
   } },
   { id: 'agent.new', title: 'New AI conversation', run: () => { newAgentChat(); setAgentOpen(true); window.setTimeout(() => window.dispatchEvent(new Event('agent:focus')), 0); } },
-  { id: 'agent.cycle', title: 'AI sidebar: next agent (Claude Code, Codex, Antigravity, Cursor)', run: () => cycleProvider(1) },
-  { id: 'agent.model', title: 'AI sidebar: next model of this agent', run: () => cycleModel(1) },
+  { id: 'agent.cycle', title: 'Next agent', run: () => cycleProvider(1) },
+  { id: 'agent.model', title: 'Next model', run: () => cycleModel(1) },
   { id: 'sidebar.files', title: 'Show files', keys: ['cmd+shift+e'], run: () => S().setSidebar({ visible: true, view: 'files' }) },
   { id: 'sidebar.search', title: 'Search in project', keys: ['cmd+shift+f'], run: () => { S().setSidebar({ visible: true, view: 'search' }); bus.emit('search.focus'); } },
   // ⌘P with the keyboard in a note prints it (printNote.ts); anywhere else it is the command palette.
-  { id: 'editor.print', title: 'Print this note, or save it as a PDF', keys: ['cmd+p'], keyWhen: { 'cmd+p': () => S().focus === 'editor' }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void printNote(editor()!.active!); } },
+  { id: 'editor.print', title: 'Print note', keys: ['cmd+p'], keyWhen: { 'cmd+p': () => S().focus === 'editor' }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void printNote(editor()!.active!); } },
   { id: 'palette.commands', title: 'Command palette', keys: ['cmd+p', 'cmd+shift+p'], run: () => S().openPalette('commands') },
-  { id: 'palette.files', title: 'Open file by name (Enter: in the editor you are in; ⌘Enter: in a new editor beside it)', keys: ['cmd+o'], run: () => S().openPalette('files') },
+  { id: 'palette.files', title: 'Open file', keys: ['cmd+o'], run: () => S().openPalette('files') },
   { id: 'palette.history', title: 'Search command history', keys: ['ctrl+r'], when: () => !!term() && !term()!.running, run: () => S().openPalette('history') },
   { id: 'palette.themes', title: 'Change theme', run: () => S().openPalette('themes') },
-  { id: 'palette.fontsNotes', title: 'Choose notes text font (Google Fonts)', run: () => S().openPalette('fonts-notes') },
-  { id: 'palette.fontsHeadings', title: 'Choose notes heading font (Google Fonts)', run: () => S().openPalette('fonts-headings') },
-  { id: 'palette.fontsAgent', title: 'Choose the AI sidebar font (Google Fonts)', run: () => S().openPalette('fonts-agent') },
-  { id: 'palette.fontsCode', title: 'Choose terminal and code font (Google Fonts)', run: () => S().openPalette('fonts-code') },
-  { id: 'palette.settings', title: 'Settings: appearance, fonts, font sizes, behaviour', run: () => S().openPalette('settings') },
+  { id: 'palette.fontsNotes', title: 'Notes font', run: () => S().openPalette('fonts-notes') },
+  { id: 'palette.fontsHeadings', title: 'Heading font', run: () => S().openPalette('fonts-headings') },
+  { id: 'palette.fontsAgent', title: 'AI sidebar font', run: () => S().openPalette('fonts-agent') },
+  { id: 'palette.fontsCode', title: 'Terminal font', run: () => S().openPalette('fonts-code') },
+  { id: 'palette.settings', title: 'Settings', run: () => S().openPalette('settings') },
   { id: 'palette.keys', title: 'Hotkeys: every keyboard shortcut', run: () => S().openPalette('keys') },
   { id: 'term.clear', title: 'Clear terminal', keys: ['cmd+k'], when: () => !!term(), run: () => { getSession(term()!.id)?.clear(); } },
   // One bar for all three: a terminal, a file shown as text, a rendered note (find.ts). Pressed again, it closes.
-  { id: 'find', title: 'Find in the file or terminal you are in', keys: ['cmd+f'], when: () => !!activePane(), run: () => bus.emit('find.toggle', activePane()!.id) },
+  { id: 'find', title: 'Find', keys: ['cmd+f'], when: () => !!activePane(), run: () => bus.emit('find.toggle', activePane()!.id) },
   { id: 'term.blockPrev', title: 'Select previous block', keys: ['cmd+arrowup'], when: () => !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(-1) },
   { id: 'term.blockNext', title: 'Select next block', keys: ['cmd+arrowdown'], when: () => !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(1) },
-  { id: 'term.copyOutput', title: 'Copy output of selected or last block', keys: ['cmd+shift+c'], when: () => !!term(), run: () => {
+  { id: 'term.copyOutput', title: 'Copy block output', keys: ['cmd+shift+c'], when: () => !!term(), run: () => {
     const s = getSession(term()!.id);
     const b = s?.selected ?? s?.blocks.filter((x) => x.end).at(-1);
     if (s && b) s.copy(b, 'output');
   } },
-  { id: 'term.copyCommand', title: 'Copy command of selected or last block', when: () => !!term(), run: () => {
+  { id: 'term.copyCommand', title: 'Copy block command', when: () => !!term(), run: () => {
     const s = getSession(term()!.id);
     const b = s?.selected ?? s?.blocks.at(-1);
     if (s && b) s.copy(b, 'command');
   } },
   { id: 'file.attach', title: 'Attach files from Finder', keys: ['cmd+shift+a'], run: () => { pickAndAttach(); } },
-  { id: 'editor.copyPath', title: 'Copy the full path of this file', keys: ['alt+cmd+c'], when: () => !!editor()?.active, run: () => { api.clipboard.write(editor()!.active!); S().showToast('Path copied'); } },
+  { id: 'editor.copyPath', title: 'Copy path', keys: ['alt+cmd+c'], when: () => !!editor()?.active, run: () => { api.clipboard.write(editor()!.active!); S().showToast('Path copied'); } },
   // Like a word processor's Insert footnote: the next number at the caret, its footnote at the end of the note, and the caret there to write it.
   { id: 'editor.footnote', title: 'Insert a footnote', keys: ['alt+cmd+f'], when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => bus.emit('editor.footnote', editor()!.id) },
-  { id: 'editor.uploadImages', title: 'Upload the pictures in this note', when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void uploadNoteImages(editor()!.active!); } },
-  { id: 'review.keepAll', title: 'Accept every change made to this file from outside', keys: ['cmd+k', 'alt+cmd+y'], keyWhen: { 'cmd+k': () => !richSelected() }, when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'keep' }) },
+  { id: 'editor.uploadImages', title: 'Upload note images', when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { void uploadNoteImages(editor()!.active!); } },
+  { id: 'review.keepAll', title: 'Accept all changes', keys: ['cmd+k', 'alt+cmd+y'], keyWhen: { 'cmd+k': () => !richSelected() }, when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'keep' }) },
   // ⌘Z straight after an Accept or Reject takes it back: the change is waiting again, marked (review.ts). Otherwise ⌘Z is the editor's own.
-  { id: 'review.takeBack', title: 'Take back the last Accept or Reject', keys: ['cmd+z'], keyWhen: { 'cmd+z': () => inRendered() || inRaw() }, when: () => { const e = editor(); return !!e?.active && canTakeBack(fileEntry(e.active)?.model); }, run: () => {
+  { id: 'review.takeBack', title: 'Undo accept/reject', keys: ['cmd+z'], keyWhen: { 'cmd+z': () => inRendered() || inRaw() }, when: () => { const e = editor(); return !!e?.active && canTakeBack(fileEntry(e.active)?.model); }, run: () => {
     const e = editor()!; const model = fileEntry(e.active!)?.model;
     const id = model ? takeBack(model) : null;
     if (id) requestAnimationFrame(() => bus.emit('review.reveal', { pane: e.id, id }));
   } },
-  { id: 'review.undoAll', title: 'Reject every change made to this file from outside', keys: ['alt+cmd+n'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'undo' }) },
-  { id: 'review.next', title: 'Go to the next change made from outside', keys: ['alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'next' }) },
-  { id: 'review.prev', title: 'Go to the previous change made from outside', keys: ['shift+alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'prev' }) },
-  { id: 'review.toggle', title: 'Mark changes made to open files from outside, to accept or reject (on or off)', run: () => { S().updateSettings({ reviewChanges: !S().settings.reviewChanges }); S().showToast(S().settings.reviewChanges ? 'Outside changes are marked for you to keep or undo' : 'Outside changes just appear'); } },
+  { id: 'review.undoAll', title: 'Reject all changes', keys: ['alt+cmd+n'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'undo' }) },
+  { id: 'review.next', title: 'Next change', keys: ['alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'next' }) },
+  { id: 'review.prev', title: 'Previous change', keys: ['shift+alt+f5'], when: () => !!changesHere(), run: () => bus.emit('review.act', { pane: editor()!.id, what: 'prev' }) },
+  { id: 'review.toggle', title: 'Review changes on/off', run: () => { S().updateSettings({ reviewChanges: !S().settings.reviewChanges }); S().showToast(S().settings.reviewChanges ? 'Outside changes are marked for you to keep or undo' : 'Outside changes just appear'); } },
   { id: 'editor.save', title: 'Save file', keys: ['cmd+s'], when: () => !!editor()?.active, run: async () => { const e = editor()!; if (await saveFile(e.active!)) S().showToast('Saved'); } },
-  { id: 'editor.toggleCaret', title: 'Turn smooth caret on or off', run: () => { S().updateSettings({ smoothCaret: !S().settings.smoothCaret }); S().showToast(S().settings.smoothCaret ? 'Smooth caret on' : 'Smooth caret off'); } },
-  { id: 'editor.toggleRendered', title: 'Switch Markdown between rendered and raw', keys: ['cmd+shift+r', 'cmd+shift+v'], keyWhen: { 'shift+cmd+v': () => !richSelected() }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { const e = editor()!; S().toggleRendered(e.id, e.active!); refocus(); } },
+  { id: 'editor.toggleCaret', title: 'Smooth caret on/off', run: () => { S().updateSettings({ smoothCaret: !S().settings.smoothCaret }); S().showToast(S().settings.smoothCaret ? 'Smooth caret on' : 'Smooth caret off'); } },
+  { id: 'editor.toggleRendered', title: 'Rendered/raw', keys: ['cmd+shift+r', 'cmd+shift+v'], keyWhen: { 'shift+cmd+v': () => !richSelected() }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { const e = editor()!; S().toggleRendered(e.id, e.active!); refocus(); } },
   // No key of its own: the notice at the top of the window (UpdateNotice in App.tsx) offers it whenever the source folder has changed.
-  { id: 'app.update', title: 'Update Astrolabe from its source folder', run: () => { void updateApp(); } },
+  { id: 'app.update', title: 'Update Astrolabe', run: () => { void updateApp(); } },
   { id: 'view.zoomIn', title: 'Zoom in', keys: ['cmd+='], run: () => zoom(0.1) },
   { id: 'view.zoomOut', title: 'Zoom out', keys: ['cmd+-'], run: () => zoom(-0.1) },
   { id: 'view.zoomReset', title: 'Reset zoom', keys: ['alt+cmd+0'], run: () => zoom(null) },
-  { id: 'view.topBar', title: 'Show or hide the top bar', keys: ['cmd+shift+b'], run: () => S().updateSettings({ topBar: !S().settings.topBar }) },
-  { id: 'editor.toggleSpellcheck', title: 'Spellcheck in notes and files on or off', run: () => { S().updateSettings({ spellcheck: !S().settings.spellcheck }); S().showToast(S().settings.spellcheck ? 'Spellcheck on' : 'Spellcheck off'); } },
-  { id: 'view.light', title: 'Light mode on or off', keys: ['cmd+0'], run: () => toggleLight() },
-  { id: 'view.glass', title: 'Liquid glass mode on or off', run: () => { S().updateSettings({ glass: !S().settings.glass }); S().showToast(S().settings.glass ? 'Liquid glass on' : 'Liquid glass off'); } },
+  { id: 'view.topBar', title: 'Toggle top bar', keys: ['cmd+shift+b'], run: () => S().updateSettings({ topBar: !S().settings.topBar }) },
+  { id: 'editor.toggleSpellcheck', title: 'Spellcheck on/off', run: () => { S().updateSettings({ spellcheck: !S().settings.spellcheck }); S().showToast(S().settings.spellcheck ? 'Spellcheck on' : 'Spellcheck off'); } },
+  { id: 'view.light', title: 'Light mode on/off', keys: ['cmd+0'], run: () => toggleLight() },
+  { id: 'view.glass', title: 'Liquid glass on/off', run: () => { S().updateSettings({ glass: !S().settings.glass }); S().showToast(S().settings.glass ? 'Liquid glass on' : 'Liquid glass off'); } },
   { id: 'view.transparency', title: 'Window transparency', run: () => S().openPalette('appearance') },
   { id: 'settings.menu', title: 'Open settings', keys: ['cmd+s'], when: () => !editor()?.active, run: () => S().openPalette('settings') },
   { id: 'settings.open', title: 'Open settings file', keys: ['cmd+,'], run: async () => {
@@ -524,7 +524,7 @@ export const commands: Command[] = [
     if (!st.exists) await api.settings.save(S().settings);
     S().openFile(appInfo.settingsFile);
   } },
-  { id: 'window.reload', title: 'Reload the window where it stands', keys: ['alt+cmd+r'], run: () => api.app.reloadWindow() },
+  { id: 'window.reload', title: 'Reload window', keys: ['alt+cmd+r'], run: () => api.app.reloadWindow() },
   { id: 'window.devTools', title: 'Toggle Developer Tools', keys: ['alt+cmd+i'], run: () => api.app.toggleDevTools() },
   { id: 'window.new', title: 'New window', keys: ['cmd+shift+n'], run: () => api.app.newWindow() },
 ];

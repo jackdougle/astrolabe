@@ -1175,7 +1175,7 @@ function registerIpc() {
       { label: 'New File', click: () => resolve('newFile') },
       ...(on === 'blank' ? [] : count > 1 ? [
         { type: 'separator' as const },
-        { label: `Move ${count} Items to Trash`, click: () => resolve('trash') },
+        { label: `Trash ${count} Items`, click: () => resolve('trash') },
       ] : [
         { type: 'separator' as const },
         { label: 'Rename', click: () => resolve('rename') },
@@ -1340,7 +1340,7 @@ function registerIpc() {
     const menu = Menu.buildFromTemplate([
       { label: 'Split view', enabled: !!opts?.split, click: () => resolve('split') },
       { label: 'Combine with Current Tab', enabled: !!opts?.join, click: () => resolve('join') },
-      { label: 'Move Terminal to Its Own Tab', enabled: !!opts?.part, click: () => resolve('part') },
+      { label: 'Move to New Tab', enabled: !!opts?.part, click: () => resolve('part') },
       { type: 'separator' as const },
       { label: 'Close Tab', click: () => resolve('close') },
     ]);

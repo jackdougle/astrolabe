@@ -123,7 +123,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     const weightNow = chosenOutputWeight(settings);
     const weightNext = weightNow >= 600 ? 400 : weightNow + 100;
     if (mode === 'settings') return choose([
-      { key: 'appearance', label: 'Appearance and themes', run: () => go('appearance') },
+      { key: 'appearance', label: 'Appearance', run: () => go('appearance') },
       { key: 'fonts', label: 'Fonts', run: () => go('fonts') },
       { key: 'behaviour', label: 'Behaviour', run: () => go('behaviour') },
       { key: 'keys', label: 'Hotkeys', run: () => go('keys') },
@@ -137,23 +137,23 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     })));
     if (mode === 'themes') return themeRows();
     if (mode === 'appearance') return [...choose([
-      { key: 'transparency', label: 'Transparency', slider: 'transparency', detail: !getTheme(settings.theme).dark && !settings.glass ? 'light themes stay solid outside liquid glass' : undefined, run: () => listRef.current?.querySelector<HTMLInputElement>('.palette-slider input')?.focus() },
+      { key: 'transparency', label: 'Transparency', slider: 'transparency', detail: !getTheme(settings.theme).dark && !settings.glass ? 'solid in light themes' : undefined, run: () => listRef.current?.querySelector<HTMLInputElement>('.palette-slider input')?.focus() },
       { key: 'glass', label: 'Liquid glass mode', detail: on(settings.glass), run: () => flip('glass') },
-      { key: 'starfield', label: 'Starfield behind the window', detail: on(settings.starfield), run: () => flip('starfield') },
+      { key: 'starfield', label: 'Starfield', detail: on(settings.starfield), run: () => flip('starfield') },
       { key: 'accent-color', label: 'Accent colour', detail: settings.accentColor, run: () => {
         const value = window.prompt('Accent colour (hex)', settings.accentColor);
         if (value && /^#[0-9a-f]{6}$/i.test(value.trim())) useStore.getState().updateSettings({ accentColor: value.trim() });
       } },
-      { key: 'noteTitle', label: 'File name as a title on rendered notes', detail: on(settings.noteTitle), run: () => flip('noteTitle') },
-      { key: 'titleWires', label: 'Wire artwork around the note title', detail: settings.noteTitle ? on(settings.titleWires) : 'Off (the title is off)', run: () => flip('titleWires') },
+      { key: 'noteTitle', label: 'Note title', detail: on(settings.noteTitle), run: () => flip('noteTitle') },
+      { key: 'titleWires', label: 'Title wires', detail: settings.noteTitle ? on(settings.titleWires) : 'Off', run: () => flip('titleWires') },
     ]), ...themeRows()];
     if (mode === 'fonts') return choose([
-      { key: 'code', size: 'fontSize', label: 'Terminal and code font', detail: settings.fontFamily || 'Commit Mono, built in', run: () => go('fonts-code') },
-      { key: 'notes', size: 'notesSize', label: 'Notes text font', detail: settings.notesFont || 'SF Pro, built in', run: () => go('fonts-notes') },
-      { key: 'headings', size: 'headingSize', label: 'Notes heading font', detail: settings.headingFont || 'Literata, built in', run: () => go('fonts-headings') },
-      { key: 'agent', label: 'AI sidebar font (2.5 points smaller than notes text)', detail: settings.agentFont || 'Instrument Sans, the interface font', run: () => go('fonts-agent') },
+      { key: 'code', size: 'fontSize', label: 'Terminal font', detail: settings.fontFamily || 'Commit Mono', run: () => go('fonts-code') },
+      { key: 'notes', size: 'notesSize', label: 'Notes font', detail: settings.notesFont || 'SF Pro', run: () => go('fonts-notes') },
+      { key: 'headings', size: 'headingSize', label: 'Heading font', detail: settings.headingFont || 'Literata', run: () => go('fonts-headings') },
+      { key: 'agent', label: 'AI sidebar font', detail: settings.agentFont || 'Instrument Sans', run: () => go('fonts-agent') },
       { key: 'navigator', size: 'sidebarSize', label: 'Navigator', run: () => listRef.current?.querySelector<HTMLInputElement>('[data-size="sidebarSize"] input')?.focus() },
-      { key: 'outputWeight', label: `Terminal text weight: ${WEIGHTS[weightNow]}`, detail: `click for ${WEIGHTS[weightNext].toLowerCase()}`, run: () => useStore.getState().updateSettings({ outputWeight: weightNext }) },
+      { key: 'outputWeight', label: `Terminal weight: ${WEIGHTS[weightNow]}`, detail: `click for ${WEIGHTS[weightNext].toLowerCase()}`, run: () => useStore.getState().updateSettings({ outputWeight: weightNext }) },
       { key: 'reset', label: 'Reset font sizes', run: () => {
         const { fontSize, notesSize, headingSize, sidebarSize } = DEFAULT_SETTINGS;
         useStore.getState().updateSettings({ fontSize, notesSize, headingSize, sidebarSize });
@@ -164,13 +164,13 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
       const next = SCROLL_STEPS[(SCROLL_STEPS.indexOf(settings.scrollSpeed) + 1) % SCROLL_STEPS.length] ?? 2.5;
       return choose([
         { key: 'caret', label: 'Smooth caret', detail: on(settings.smoothCaret), run: () => flip('smoothCaret') },
-        { key: 'spell', label: 'Spellcheck in notes and files', detail: on(settings.spellcheck), run: () => flip('spellcheck') },
-        { key: 'preview', label: 'Temporary tabs for opened files', detail: on(settings.previewTabs), run: () => flip('previewTabs') },
-        { key: 'review', label: 'Mark changes made from outside, to accept or reject', detail: on(settings.reviewChanges), run: () => flip('reviewChanges') },
-        { key: 'printtheme', label: 'Print notes in the app\'s theme (off: black on white)', detail: on(settings.printInTheme), run: () => flip('printInTheme') },
-        { key: 'evensplit', label: 'New terminals make every terminal in the tab the same size (off: halve the one in front)', detail: on(settings.evenSplits), run: () => flip('evenSplits') },
-        { key: 'autoupdate', label: 'Update by itself when Astrolabe\'s source changes (relaunches still ask)', detail: on(settings.autoUpdate !== false), run: () => flip('autoUpdate') },
-        { key: 'restore', label: 'Reopen last session on launch', detail: on(settings.restoreSession), run: () => flip('restoreSession') },
+        { key: 'spell', label: 'Spellcheck', detail: on(settings.spellcheck), run: () => flip('spellcheck') },
+        { key: 'preview', label: 'Temporary tabs', detail: on(settings.previewTabs), run: () => flip('previewTabs') },
+        { key: 'review', label: 'Review outside changes', detail: on(settings.reviewChanges), run: () => flip('reviewChanges') },
+        { key: 'printtheme', label: 'Print in theme', detail: on(settings.printInTheme), run: () => flip('printInTheme') },
+        { key: 'evensplit', label: 'Even splits', detail: on(settings.evenSplits), run: () => flip('evenSplits') },
+        { key: 'autoupdate', label: 'Auto-update', detail: on(settings.autoUpdate !== false), run: () => flip('autoUpdate') },
+        { key: 'restore', label: 'Restore session', detail: on(settings.restoreSession), run: () => flip('restoreSession') },
         { key: 'scroll', label: `Scroll speed ${settings.scrollSpeed}×`, detail: `click for ${next}×`, run: () => useStore.getState().updateSettings({ scrollSpeed: next }) },
       ]);
     }
@@ -409,7 +409,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
           {firstTheme >= 0 && <section className={`palette-themes${firstTheme > 0 ? ' has-divider' : ''}`}>
             <div className="palette-theme-header">
               <h2>Theme</h2>
-              {lightKeys.length > 0 && <kbd title="Toggle light or dark mode">{formatKeys(lightKeys[0])}</kbd>}
+              {lightKeys.length > 0 && <kbd title="Light/dark">{formatKeys(lightKeys[0])}</kbd>}
             </div>
             <div className="palette-theme-grid">{rows.slice(firstTheme).map((r, i) => renderRow(r, firstTheme + i))}</div>
           </section>}

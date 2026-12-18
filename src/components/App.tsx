@@ -240,12 +240,12 @@ function TabStrip() {
     const noTerms = !tabGroups(at).length;
     const pick = await api.app.menu(over === 'terminal' ? [
       { id: 'tab', label: 'New Terminal Tab' },
-      { id: 'right', label: 'New Terminal on the Right', enabled: !noTerms },
+      { id: 'right', label: 'New Terminal Right', enabled: !noTerms },
       { id: 'down', label: 'New Terminal Below', enabled: !noTerms },
       ...(noEditors ? [null, { id: 'editor', label: 'New Editor' }] : []),
     ] : [
       { id: 'note', label: 'New Note' },
-      { id: 'editorRight', label: 'New Editor on the Right' },
+      { id: 'editorRight', label: 'New Editor Right' },
       { id: 'editorDown', label: 'New Editor Below' },
       ...(noTerms ? [null, { id: 'tab', label: 'New Terminal' }] : []),
     ]);
@@ -279,7 +279,7 @@ function TabStrip() {
       </div>
       <div className="top-actions">
         <ViewTools />
-        <button className="top-btn" {...tip('Open file by name', 'palette.files')} onClick={() => runCommand('palette.files')}><Icon name="search" size={15} /></button>
+        <button className="top-btn" {...tip('Open file', 'palette.files')} onClick={() => runCommand('palette.files')}><Icon name="search" size={15} /></button>
         <button className="top-btn" {...tip('Split right', 'pane.splitRight')} onClick={() => runCommand('pane.splitRight')}><Icon name="splitRight" size={15} /></button>
         <button className="top-btn" {...tip('Split down', 'pane.splitDown')} onClick={() => runCommand('pane.splitDown')}><Icon name="splitDown" size={15} /></button>
         <button className="top-btn" {...tip('Command palette', 'palette.commands')} onClick={() => runCommand('palette.commands')}><Icon name="command" size={15} /></button>
@@ -498,7 +498,7 @@ function usePages(ref: React.RefObject<HTMLElement | null>, count: number, front
 
 /** The "…" tab at the end of a crowded row. */
 function MoreTab({ next, label }: { next: () => void; label: string }) {
-  return <button className="tab-more" {...tip(`More tabs (${label})`)} onMouseDown={(e) => { if (e.button === 0) { e.preventDefault(); e.stopPropagation(); next(); } }}>…</button>;
+  return <button className="tab-more" {...tip(`More (${label})`)} onMouseDown={(e) => { if (e.button === 0) { e.preventDefault(); e.stopPropagation(); next(); } }}>…</button>;
 }
 
 /** The terminal tabs, each one block, and the button for a new one. */
@@ -552,7 +552,7 @@ function TabBlock({ tab, ids, panes, leaving, n, front, focused, onScreen }: { t
     const pick = await api.app.menu([
       { id: 'rename', label: 'Rename Terminal' }, null,
       { id: 'split', label: 'Split view', enabled: split }, { id: 'join', label: 'Combine with Current Tab', enabled: join },
-      { id: 'part', label: 'Move Terminal to Its Own Tab', enabled: shownTerms(s, tab).length > 1 }, null,
+      { id: 'part', label: 'Move to New Tab', enabled: shownTerms(s, tab).length > 1 }, null,
       { id: 'close', label: 'Close Tab' },
     ]);
     const st = useStore.getState();
@@ -731,7 +731,7 @@ function FileTab({ pane, path, temp, dirty, hint, active, shown, leaving }: { pa
         ? <TabRename initial={name} select={[0, name.length - ext.length]} onDone={named} />
         : <span className="toptab-text"><span className="top-app filetab-name">{isGraph(path) ? 'Graph' : basename(path)}</span></span>}
       {hint && <span className="toptab-key" data-key={hint} />}
-      <button className={`toptab-close filetab-close${dirty ? ' is-dirty' : ''}`} {...tip(dirty ? 'Unsaved changes. Close without saving' : 'Close', active ? 'pane.close' : undefined)}
+      <button className={`toptab-close filetab-close${dirty ? ' is-dirty' : ''}`} {...tip(dirty ? 'Close without saving' : 'Close', active ? 'pane.close' : undefined)}
         onMouseDown={(e) => e.stopPropagation()} onClick={close}><Icon name="x" size={11} /></button>
     </div>
   );
@@ -822,9 +822,9 @@ function ViewTools() {
   const both = many > 0 && terms > 0;
   const agentOpen = useChat((c) => c.open);
   const eds = `editor${many > 1 ? 's' : ''}`;
-  const label = show === 'both' ? (focus === 'editor' ? `Expand the ${eds}` : 'Expand the terminals')
-    : !both ? (many ? `Open a terminal beside the ${eds}` : 'Open a page beside the terminals')
-    : show === 'editor' ? 'Bring the terminals back' : `Bring the ${eds} back`;
+  const label = show === 'both' ? (focus === 'editor' ? `Expand ${eds}` : 'Expand terminals')
+    : !both ? (many ? 'Add a terminal' : 'Add a page')
+    : show === 'editor' ? 'Show terminals' : `Show ${eds}`;
   const setRendered = (on: boolean) => { if (note && note.rendered !== on) useStore.getState().toggleRendered(editor!.id, note.path); focusFront(); };
   return (
     <div className="view-tools">
@@ -1041,7 +1041,7 @@ function PaneBox({ id, isActive, split, leaving, away, again, onAgain, moving, o
       onTransitionEnd={(e) => { if (e.target === e.currentTarget) getSession(id)?.refit(); }}
       onMouseDownCapture={() => { if (!isActive) { useStore.getState().focusPane(id); requestAnimationFrame(() => paneHandles.get(id)?.focus()); } }}>
       {children}
-      {onGrab && <div className="pane-grip" {...tip('Drag to move this pane')} onMouseDown={onGrab} />}
+      {onGrab && <div className="pane-grip" {...tip('Drag to move')} onMouseDown={onGrab} />}
     </div>
   );
 }

@@ -28,7 +28,7 @@ export default async function ({ page, shot, run, work }) {
   console.log('palette closed', await page.evaluate(() => !document.querySelector('.palette')));
   await page.click('.side-foot .side-settings');
   await page.waitForTimeout(250);
-  await page.click('.palette-row:has-text("Appearance and themes")');
+  await page.click('.palette-row:has-text("Appearance")');
   await page.waitForTimeout(250);
   await page.click('.palette-row:has-text("Starfield")');
   await page.waitForTimeout(200);

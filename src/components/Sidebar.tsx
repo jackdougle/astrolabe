@@ -68,7 +68,7 @@ function SidebarPanel({ open }: { open: boolean }) {
  *  few lines as will hold them, the same number on each. */
 const FOOT: { icon: string; label: string; command: string; view?: SidebarView; cls?: string }[] = [
   { icon: 'files', label: 'Files', command: 'sidebar.files', view: 'files' },
-  { icon: 'search', label: 'Search in project', command: 'sidebar.search', view: 'search' },
+  { icon: 'search', label: 'Search', command: 'sidebar.search', view: 'search' },
   { icon: 'command', label: 'Command palette', command: 'palette.commands' },
   { icon: 'gear', label: 'Settings', command: 'palette.settings', cls: 'side-settings' },
 ];
@@ -446,7 +446,7 @@ function SearchPanel() {
         <input ref={inputRef} value={query} placeholder="Text to find" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); const id = focusedId(); if (id) focusPane(id); } }} />
         <button className={exact ? 'is-on' : ''} {...tip('Match case')} onClick={() => setExact(!exact)}>Aa</button>
-        <button className={regex ? 'is-on' : ''} {...tip('Use a regular expression')} onClick={() => setRegex(!regex)}>.*</button>
+        <button className={regex ? 'is-on' : ''} {...tip('Regex')} onClick={() => setRegex(!regex)}>.*</button>
       </div>
       <div className="search-status">
         {result?.error ? result.error
