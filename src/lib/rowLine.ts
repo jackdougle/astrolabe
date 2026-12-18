@@ -6,10 +6,10 @@ import { useEffect } from 'react';
    as a gradient with see-through stretches where the folders stand, measured here and handed to the CSS as
    `--row-line` on the `.topbar` (styles.css uses it as the border image).
    The gap takes in the curves beside a folder's foot (8px each side), except their last pixel, where the curve meets
-   the line. The line fades in over its first and last 36px, except full screen. */
+   the line (the line runs half a pixel into it, so no hairline gap shows there). The line fades in over its first and last 36px, except full screen. */
 
 const FOLDERS = '.tab-group.is-front:not(.is-dragging), .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging)';
-const FADE = 36, CURVE = 7;
+const FADE = 36, CURVE = 6.5;
 
 function draw(bar: HTMLElement) {
   const box = bar.getBoundingClientRect();

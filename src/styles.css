@@ -104,9 +104,9 @@ body.is-resizing .zone { transition: none; }
    with the keyboard). Blocks stand apart; in a crowded row they all narrow together. */
 .tab-group {
   -webkit-app-region: no-drag; position: relative; flex: 0 1 auto; width: var(--tab-w, 230px); min-width: 44px; height: 26px; display: flex; align-items: stretch; overflow: hidden;
-  border-radius: 7px; background: color-mix(in srgb, var(--surface) 22%, transparent);
+  border-radius: 7px; background: transparent;
 }
-.tab-group.is-front { background: color-mix(in srgb, var(--surface) 32%, transparent); }
+/* A tab behind adds no ground of its own: it is never brighter than the one in front, which is see-through too. */
 .toptab {
   -webkit-app-region: no-drag; position: relative; min-width: 0; display: flex; align-items: center; gap: 7px; overflow: hidden;
   padding: 0 5px 0 9px; font: 11.5px var(--mono); color: var(--dim);
@@ -202,6 +202,16 @@ html[data-theme="light"]:not(.is-glass) .toptab.filetab { --fold-foot: var(--edi
 }
 .tab-group::after, .toptab.filetab::after {
   right: -8px; background: radial-gradient(circle at 100% 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-foot) 8px);
+}
+/* The folder's straight sides end where the curves begin: without this, the last 8px of each side ran on down beside
+   its curve as a short stub. The clip follows the outside of the curve's ring (radius 7.6px around the square's far
+   top corner) across the side's 1px column, and keeps everything else, the curves outside the tab included. */
+.tab-group.is-front:not(.is-dragging), .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging) {
+  clip-path: polygon(-12px -12px, calc(100% + 12px) -12px, calc(100% + 12px) 100%,
+    100% 100%, 100% calc(100% - 5px), calc(100% - 0.33px) calc(100% - 6px), calc(100% - 0.53px) calc(100% - 7px),
+    calc(100% - 0.6px) calc(100% - 8px), calc(100% - 1px) calc(100% - 8px), calc(100% - 1px) 100%,
+    1px 100%, 1px calc(100% - 8px), 0.6px calc(100% - 8px), 0.53px calc(100% - 7px), 0.33px calc(100% - 6px),
+    0 calc(100% - 5px), 0 100%, -12px 100%);
 }
 /* Inside the folder, a split tab's segments are told apart by their words alone. */
 .tab-group.is-front > :is(.toptab, .tab-num) { background-color: transparent !important; }

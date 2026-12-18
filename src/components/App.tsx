@@ -726,7 +726,7 @@ function FileTab({ pane, path, temp, dirty, hint, active, shown, leaving }: { pa
       }}
       onAuxClick={(e) => { if (e.button === 1) close(); }}>
       {/* A file with unsaved changes has no mark of its own: its page glows and pulses, as a terminal's dot does while it works. */}
-      <span className={`tab-file${lang ? ' is-lang' : ''}${dirty ? ' is-dirty' : ''}${changes ? ' has-changes' : ''}`} title={dirty ? 'Unsaved changes' : changes ? 'Changed from outside: look it over' : undefined}><Icon name={icon} size={lang ? 14 : 12} /></span>
+      <span className={`tab-file${lang ? ' is-lang' : ''}${dirty ? ' is-dirty' : ''}${changes ? ' has-changes' : ''}`} title={dirty ? 'Unsaved changes' : changes ? 'Changed from outside: look it over' : undefined}><Icon name={icon} size={lang ? 12.88 : 12} /></span>
       {renaming
         ? <TabRename initial={name} select={[0, name.length - ext.length]} onDone={named} />
         : <span className="toptab-text"><span className="top-app filetab-name">{isGraph(path) ? 'Graph' : basename(path)}</span></span>}
