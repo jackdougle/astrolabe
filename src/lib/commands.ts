@@ -8,7 +8,7 @@ import { printNote } from './printNote';
 import { carried, carry } from './handoff';
 import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
-import { activePane, activeTab, duplicateSession, focusedId, hiddenTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
+import { activePane, activeTab, duplicateSession, focusedId, hiddenTerms, shownTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
 import { getSession } from './termSession';
 import { movedAway } from './tearoff';
 import { getTheme, THEMES } from './themes';
@@ -57,6 +57,38 @@ function focusDirection(dx: number, dy: number) {
     if (!best || d < best.d) best = { id: el.dataset.pane!, d };
   }
   if (best) { S().focusPane(best.id); focusPane(best.id); }
+}
+
+/** Every tab in the row, left to right as it sits there: each terminal's segment of its tab's block, and each open
+ *  file over each editor. The terminals' stretch and the editors' stretches are read in the order the row shows them,
+ *  so the editors on the left come first. */
+function rowStops(): { pane: string; path?: string }[] {
+  const s = S();
+  const terms = tabGroups(s).flatMap((t) => shownTerms(s, t).map((pane) => ({ pane })));
+  const files = openFiles(s);
+  const zones = [...document.querySelectorAll<HTMLElement>('.top-tabs .zone')];
+  if (!zones.length) return [...terms, ...files];
+  const stops: { pane: string; path?: string }[] = [];
+  for (const z of zones) {
+    if (z.classList.contains('is-tabs')) stops.push(...terms);
+    else for (const row of z.querySelectorAll<HTMLElement>('.file-row[data-pane]')) stops.push(...files.filter((f) => f.pane === row.dataset.pane));
+  }
+  return stops;
+}
+
+/** ⌥⌘← and ⌥⌘→: the tab beside the one with the keyboard, along the whole row, so from the last file to the first
+ *  terminal and back. Past either end it goes round. */
+function stepTab(delta: number) {
+  const stops = rowStops();
+  if (stops.length < 2) return;
+  const s = S();
+  const id = focusedId(s);
+  const pane = id ? s.panes[id] : null;
+  const at = stops.findIndex((t) => t.pane === id && (pane?.kind !== 'editor' || t.path === pane.active));
+  const next = stops[at < 0 ? (delta > 0 ? 0 : stops.length - 1) : (at + delta + stops.length) % stops.length];
+  if (next.path) S().activateFile(next.pane, next.path);
+  S().focusPane(next.pane);
+  refocus();
 }
 
 /** Jumps between the editors and the terminals, into the pane used last on the other side. */
@@ -407,8 +439,12 @@ export const commands: Command[] = [
   } },
   { id: 'pane.next', title: 'Next pane', keys: ['cmd+]'], when: () => !editor(), run: () => { S().cyclePane(1); refocus(); } },
   { id: 'pane.prev', title: 'Previous pane', keys: ['cmd+['], when: () => !editor(), run: () => { S().cyclePane(-1); refocus(); } },
-  { id: 'pane.left', title: 'Focus left pane', keys: ['cmd+alt+arrowleft'], run: () => focusDirection(-1, 0) },
-  { id: 'pane.right', title: 'Focus right pane', keys: ['cmd+alt+arrowright'], run: () => focusDirection(1, 0) },
+  // ⌥⌘← and ⌥⌘→ step along the tab row (VS Code's keys for the next and previous editor), so focusing the pane to
+  // the left or right is left to the palette and ⌘[ ⌘].
+  { id: 'tab.left', title: 'Tab to the left', keys: ['cmd+alt+arrowleft'], run: () => stepTab(-1) },
+  { id: 'tab.right', title: 'Tab to the right', keys: ['cmd+alt+arrowright'], run: () => stepTab(1) },
+  { id: 'pane.left', title: 'Focus left pane', run: () => focusDirection(-1, 0) },
+  { id: 'pane.right', title: 'Focus right pane', run: () => focusDirection(1, 0) },
   // In a file shown as text, ⌥⌘↑ and ⌥⌘↓ are the editor's: a second caret on the line above or below, as in VS Code.
   { id: 'pane.up', title: 'Focus pane above', keys: ['cmd+alt+arrowup'], keyWhen: { 'alt+cmd+arrowup': () => !inRaw() }, run: () => focusDirection(0, -1) },
   { id: 'pane.down', title: 'Focus pane below', keys: ['cmd+alt+arrowdown'], keyWhen: { 'alt+cmd+arrowdown': () => !inRaw() }, run: () => focusDirection(0, 1) },

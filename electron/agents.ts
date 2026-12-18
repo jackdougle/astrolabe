@@ -1,7 +1,10 @@
 // The AI sidebar's connection to agents. Each provider is the command-line program its company ships (Claude Code,
 // Codex, Antigravity, Cursor), run once per message in its non-interactive mode with machine-readable output, then
 // resumed by session id for the next message. So the sidebar uses whatever subscription that program is signed in
-// with, and the conversation is the program's own session, which can also be picked up in a terminal later.
+// with, and the conversation is the program's own session, which can also be picked up in a terminal later. Each also
+// gets the connectors (MCP servers, apps) of the account and config it runs with: nothing here narrows them, and
+// where headless mode would block them (Antigravity, Cursor) a flag lets them through. Checked 2026-12-18: Claude Code
+// loads its claude.ai connectors and Codex its ChatGPT apps in these modes, and calls to them go through.
 //
 // Each program's events are read here and turned into a few plain ones for the page: the session's id, text as it
 // streams, a tool the agent used, and the end of the turn.
@@ -123,7 +126,10 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   antigravity: {
     bin: 'agy',
     // Plan mode is Antigravity's way of not changing files.
-    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--mode', s.edit ? 'accept-edits' : 'plan', ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--conversation', s.session] : [])],
+    // Its headless mode refuses every MCP call (no one to ask), so the user's connectors would be there but unusable:
+    // an allow rule for this run only lets them work. It is not saved to the user's settings.
+    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--mode', s.edit ? 'accept-edits' : 'plan', '--settings', JSON.stringify({ permissions: { allow: ['mcp(*)'] } }),
+      ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--conversation', s.session] : [])],
     read: (m, emit, turn) => {
       if (m.event === 'init' && m.conversation_id) emit({ t: 'session', id: m.conversation_id });
       else if (m.event === 'step_update') {
@@ -143,8 +149,9 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   },
   cursor: {
     bin: 'cursor-agent',
-    // --trust: print mode cannot answer the folder-trust question. --force lets it apply edits rather than propose them.
-    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--stream-partial-output', '--trust', ...(s.edit ? ['--force'] : []), ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--resume', s.session] : [])],
+    // --trust: print mode cannot answer the folder-trust question. --approve-mcps: nor the one about starting the
+    // user's MCP servers, which it would otherwise leave off. --force lets it apply edits rather than propose them.
+    args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--stream-partial-output', '--trust', '--approve-mcps', ...(s.edit ? ['--force'] : []), ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--resume', s.session] : [])],
     read: (m, emit, turn) => {
       if (m.session_id && (m.type === 'system' || m.type === 'result')) emit({ t: 'session', id: m.session_id });
       if (m.type === 'assistant' && !m.parent_tool_use_id) {
