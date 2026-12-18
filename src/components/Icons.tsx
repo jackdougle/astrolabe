@@ -5,6 +5,10 @@ const P: Record<string, ReactNode> = {
   plus: <path d="M8 3.5v9M3.5 8h9" />,
   graph: <><circle cx="4" cy="11.6" r="1.6" /><circle cx="12.2" cy="11" r="1.6" /><circle cx="8.4" cy="4.3" r="1.8" /><path d="M4.9 10.2l2.5-4.2M9.3 5.9l2.1 3.6M5.6 11.5l5-.4" /></>,
   x: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
+  // Two sheets, one over the other: copy.
+  copy: <><rect x="5.5" y="5.5" width="7.5" height="8" rx="1.5" /><path d="M10.5 3.5V3.2c0-.7-.5-1.2-1.2-1.2H4.2C3.5 2 3 2.5 3 3.2v6.6c0 .7.5 1.2 1.2 1.2h.3" /></>,
+  pencil: <path d="M10.6 3.2l2.2 2.2-7.3 7.3-2.8.6.6-2.8 7.3-7.3zM9.3 4.5l2.2 2.2" />,
+  trash: <path d="M3 4.5h10M6.5 4.5V3.2c0-.4.3-.7.7-.7h1.6c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8.2c0 .5.5.8 1 .8h3.8c.5 0 1-.3 1-.8l.6-8.2M6.9 7v4.2M9.1 7v4.2" />,
   // The AI sidebar: a panel on the right with a four-point spark in it.
   agent: <><rect x="2.5" y="3" width="11" height="10" rx="1.5" /><path d="M9.5 3v10" /><path d="M5.6 5.6c.25 1.2.55 1.5 1.75 1.75-1.2.25-1.5.55-1.75 1.75-.25-1.2-.55-1.5-1.75-1.75 1.2-.25 1.5-.55 1.75-1.75z" /></>,
   send: <path d="M8 13V3.5M4 7.3 8 3.3l4 4" />,

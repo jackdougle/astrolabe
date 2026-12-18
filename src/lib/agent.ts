@@ -46,7 +46,8 @@ interface Chat {
   /** Each provider's own session for this conversation, and how many messages it has been given. */
   sessions: Partial<Record<ProviderId, { id: string; seen: number }>>;
   /** The turn running, if any. */
-  turn: { id: string; msg: string; provider: ProviderId; session?: string } | null;
+  /** The reply being written. `stale`: a message was deleted or edited meanwhile, so its session must not be kept. */
+  turn: { id: string; msg: string; provider: ProviderId; session?: string; stale?: boolean } | null;
   status: Partial<Record<ProviderId, Status>>;
   /** A passage waiting to go with the next message (asked about from a note with the sidebar's box). */
   quote: Quote | null;
@@ -322,7 +323,7 @@ function promptFor(provider: ProviderId, msg: Msg, before: Msg[]) {
   const where = file && !msg.quote ? `\n\n(Open in the editor: ${tildify(file)})` : '';
   if (!missed.length) return own + where;
   const who = (m: Msg) => (m.role === 'user' ? 'User' : providerName(m.provider));
-  return `This conversation started before you joined it; other assistants answered the earlier messages. Here it is so far:\n\n${missed.map((m) => `${who(m)}: ${plain(m)}`).join('\n\n')}\n\n---\n\nThe user's new message:\n\n${own}${where}`;
+  return `Here is this conversation so far (some answers may be from other assistants, or from an earlier session of yours):\n\n${missed.map((m) => `${who(m)}: ${plain(m)}`).join('\n\n')}\n\n---\n\nThe user's new message:\n\n${own}${where}`;
 }
 
 /** Sends a message to the provider chosen. With a passage waiting (or given), the message is about it. */
@@ -342,6 +343,37 @@ export async function send(text: string, quote: Quote | null = C().quote) {
   return true;
 }
 
+/** A message's own words, as copied: what you wrote, or the text of a reply (its tool steps left out). */
+export function messageText(m: Msg) {
+  if (m.role === 'user') return m.text ?? '';
+  return (m.items ?? []).flatMap((i) => (i.kind === 'text' ? [i.text] : [])).join('\n\n').trim();
+}
+
+/** Every agent forgets the conversation and starts afresh with its next message, handed what is left (promptFor), so
+ *  none remembers a message that was deleted or edited. A reply being written keeps going but its session is dropped. */
+function forget() {
+  set((c) => ({ sessions: {}, turn: c.turn ? { ...c.turn, stale: true } : null }));
+}
+
+/** Takes one message out of the conversation (a reply still being written is stopped first). */
+export function deleteMessage(id: string) {
+  if (C().turn?.msg === id) stop();
+  forget();
+  set((c) => ({ messages: c.messages.filter((m) => m.id !== id) }));
+}
+
+/** Sends an earlier message of yours again, changed: it and everything after it go, and the new words are sent in
+ *  its place (with its passage, if it had one) to the agent picked now. */
+export async function resend(id: string, text: string) {
+  const c = C();
+  const at = c.messages.findIndex((m) => m.id === id);
+  if (c.turn || at < 0 || !text.trim()) return false;
+  const quote = c.messages[at].quote ?? null;
+  forget();
+  set({ messages: c.messages.slice(0, at) });
+  return send(text, quote);
+}
+
 export function stop() {
   const t = C().turn;
   if (t) api.agent?.stop(t.id);
@@ -358,7 +390,7 @@ function finish(turnId: string, error?: string) {
   set((c) => {
     const sessions = { ...c.sessions };
     // The provider has now seen everything up to its reply, so the next message needs no catching up.
-    if (t.session) sessions[t.provider] = { id: t.session, seen: c.messages.length };
+    if (t.session && !t.stale) sessions[t.provider] = { id: t.session, seen: c.messages.length };
     return { turn: null, sessions };
   });
   if (error && /log ?in|sign ?in|auth|credential|unauthori[sz]ed|401/i.test(error)) void verify(t.provider, true);

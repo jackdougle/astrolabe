@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { basename, tildify } from '../lib/api';
-import { chosenOf, cycleEffort, cycleModel, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
+import { api, basename, tildify } from '../lib/api';
+import { chosenOf, cycleEffort, cycleModel, deleteMessage, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, messageText, resend, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
 import { runInNewTab } from '../lib/ask';
 import { openLink } from '../lib/links';
 import { exitDelay, reducedMotion } from '../lib/motion';
@@ -130,7 +130,7 @@ function Panel({ open }: { open: boolean }) {
                 <p className="agent-empty-hint">⌥↩ on selected text asks about it</p>
               </div>
             )}
-            {chat.messages.map((m, i) => <Message key={m.id} m={m} showName={m.role === 'agent' && chat.messages[i - 2]?.provider !== m.provider} />)}
+            {chat.messages.map((m, i) => <Message key={m.id} m={m} busy={!!chat.turn} showName={m.role === 'agent' && chat.messages[i - 2]?.provider !== m.provider} />)}
           </div>
           </div>
           {/* Everything you work with sits down here, by the box: the login note, the passage, the box, and under it the
@@ -211,8 +211,10 @@ function where(path: string, lines?: [number, number]) {
   return lines ? `${name}, ${lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`}` : name;
 }
 
-function Message({ m, showName }: { m: Msg; showName: boolean }) {
+function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boolean }) {
+  const [editing, setEditing] = useState(false);
   if (m.role === 'user') {
+    if (editing) return <EditMessage m={m} done={() => setEditing(false)} />;
     return (
       <div className="agent-msg is-user">
         {m.quote && (
@@ -222,6 +224,7 @@ function Message({ m, showName }: { m: Msg; showName: boolean }) {
           </div>
         )}
         <div className="agent-user-text">{m.text}</div>
+        <MessageActions m={m} edit={busy ? undefined : () => setEditing(true)} />
       </div>
     );
   }
@@ -232,6 +235,53 @@ function Message({ m, showName }: { m: Msg; showName: boolean }) {
       {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} />)}
       {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} />}
       {m.error && <div className="agent-error">{m.error}</div>}
+      {!m.pending && <MessageActions m={m} />}
+    </div>
+  );
+}
+
+/** Under a message, shown while the pointer is over it: copy its words, edit it (yours only, when no agent is
+ *  working) and delete it. */
+function MessageActions({ m, edit }: { m: Msg; edit?: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const text = messageText(m);
+  return (
+    <div className="agent-acts">
+      {text && (
+        <button className="agent-act" {...tip(copied ? 'Copied' : 'Copy')} onClick={() => {
+          api.clipboard.write(text); setCopied(true); window.setTimeout(() => setCopied(false), 1200);
+        }}><Icon name={copied ? 'check' : 'copy'} size={12} /></button>
+      )}
+      {edit && <button className="agent-act" {...tip('Edit')} onClick={edit}><Icon name="pencil" size={12} /></button>}
+      <button className="agent-act" {...tip('Delete')} onClick={() => deleteMessage(m.id)}><Icon name="trash" size={12} /></button>
+    </div>
+  );
+}
+
+/** One of your messages being changed in place: ↩ sends it again (everything after it goes), ⇧↩ breaks the line,
+ *  Esc leaves it as it was. */
+function EditMessage({ m, done }: { m: Msg; done: () => void }) {
+  const [text, setText] = useState(m.text ?? '');
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  useEffect(() => { const el = ref.current; if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  const go = () => { if (text.trim()) { done(); void resend(m.id, text); } };
+  return (
+    <div className="agent-msg is-user is-editing">
+      {m.quote && <div className="agent-quote"><div className="agent-quote-from">{where(m.quote.path, m.quote.lines)}</div></div>}
+      <textarea ref={ref} className="agent-edit-input" value={text} rows={1} spellCheck={false} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); go(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); }
+        }} />
+      <div className="agent-edit-bar">
+        <button className="agent-edit-btn" onClick={done}>Cancel</button>
+        <button className="agent-edit-btn is-send" disabled={!text.trim()} onClick={go}>Send</button>
+      </div>
     </div>
   );
 }
