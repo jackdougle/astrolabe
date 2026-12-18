@@ -9,5 +9,5 @@ export default async ({ page, shot }) => {
   });
   console.log('backgrounds', JSON.stringify(read));
   const clear = (c) => c === 'rgba(0, 0, 0, 0)';
-  console.log(clear(read.topbar) && clear(read.folder) && /1px/.test(read.folderImage || '') && clear(read.termArea) && clear(read.termPane) ? 'PASS row, folder and terminal add nothing over the window tint' : 'FAIL a layer adds its own colour');
+  console.log(clear(read.topbar) && clear(read.folder) && clear(read.termArea) && clear(read.termPane) ? 'PASS row, folder and terminal add nothing over the window tint' : 'FAIL a layer adds its own colour');
 };

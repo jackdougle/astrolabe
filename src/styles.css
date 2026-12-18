@@ -164,19 +164,24 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
 .tab-group.is-front:not(.is-dragging), .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging) {
   height: calc(var(--bar) - var(--tab-top)); margin-bottom: -1px;
   border-radius: 7px 7px 0 0; border-bottom-color: transparent !important;
-  /* The folder's outline is the very line it runs into (the row's bottom line, over the note or terminal), with the
-     keyboard or without, hovered or not, so where the two meet there is no seam of another shade. */
-  --tab-outline: var(--line) !important;
+  /* The folder's outline is the very line it runs into (the row's bottom line, `--soft-line`), with the keyboard or
+     without, hovered or not, in glass mode or not, so where the two meet there is no seam of another shade. */
+  --tab-outline: var(--soft-line) !important;
 }
-/* The terminals' ground is the window's own tint; the editors' is solid. */
-.tab-group { --fold-bg: color-mix(in srgb, var(--bg) calc(var(--alpha) * var(--glass-k, 1) * 100%), transparent); }
-.toptab.filetab { --fold-bg: var(--editor-bg); }
+/* A folder's ground is the ground of what it opens into: nothing over the window's tint for the terminals, the
+   editors' panel ground for a file (also nothing, unless the window is solid). The row's line has a gap under each
+   folder and its foot curves (src/lib/rowLine.ts), so nothing needs covering there and the folder is exactly as
+   see-through as the pane it opens into. `--fold-foot` fills the foot only where a solid window shades the editors. */
+.tab-group { --fold-bg: transparent; --fold-foot: transparent; }
+.toptab.filetab { --fold-bg: var(--panel-bg); --fold-foot: transparent; }
+html[data-theme="light"]:not(.is-glass) .toptab.filetab { --fold-foot: var(--editor-bg); }
 /* The tab row already is that tint, so the terminal folder paints nothing of its own (a second coat would make it
-   darker than the terminal it opens into) except one pixel at its foot, over the row's bottom line. */
-.tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover {
-  background: linear-gradient(to top, var(--fold-bg) 1px, transparent 1px) border-box;
+   darker than the terminal it opens into). */
+.tab-group.is-front, body:not(.is-dragging-tab) .tab-group.is-front:not(.is-target):hover { background: transparent; }
+.toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover {
+  /* The outline lies over the row (padding-box ground), so it is drawn over exactly what the row's line is. */
+  background: linear-gradient(var(--fold-bg), var(--fold-bg)) padding-box, linear-gradient(to top, var(--fold-foot) 1px, transparent 1px) border-box;
 }
-.toptab.filetab:is(.is-active, .is-shown), body:not(.is-dragging-tab) .toptab.filetab:is(.is-active, .is-shown):hover { background: var(--fold-bg); }
 /* At its foot the folder's sides curve out into the row's bottom line, the top corners' rounding turned inside out.
    Each curve is a small square beside the tab: a ring of the outline's colour around its outer corner, and the
    tab's ground beyond it, which also covers the last of the tab's straight side. Nothing on a tab clips, so the
@@ -191,10 +196,10 @@ body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .toptab {
 .tab-group.is-front:not(.is-dragging)::before, .tab-group.is-front:not(.is-dragging)::after,
 .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging)::before, .toptab.filetab:is(.is-active, .is-shown):not(.is-dragging)::after { opacity: 1; }
 .tab-group::before, .toptab.filetab::before {
-  left: -8px; background: radial-gradient(circle at 0 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
+  left: -8px; background: radial-gradient(circle at 0 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-foot) 8px);
 }
 .tab-group::after, .toptab.filetab::after {
-  right: -8px; background: radial-gradient(circle at 100% 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-bg) 8px);
+  right: -8px; background: radial-gradient(circle at 100% 0, transparent 6.6px, var(--tab-outline) 7px, var(--tab-outline) 7.6px, var(--fold-foot) 8px);
 }
 /* Inside the folder, a split tab's segments are told apart by their words alone. */
 .tab-group.is-front > :is(.toptab, .tab-num) { background-color: transparent !important; }
@@ -339,7 +344,7 @@ body.is-moving-pane .stack { pointer-events: none; }
 .side-note { padding: 8px 14px; color: var(--faint); }
 .filetree, .searchpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tree-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-bottom: 12px; }
-.treerow { display: flex; align-items: center; gap: 3px; height: 23px; padding-right: 8px; color: var(--text); white-space: nowrap; }
+.treerow { display: flex; align-items: center; gap: 3px; height: 23px; padding-right: 8px; color: color-mix(in srgb, var(--text) 72%, var(--dim)); white-space: nowrap; }
 .treerow:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
 .treerow.is-active { background: var(--surface); color: var(--text); }
 /* The file that is open reads in the accent colour, so it can be found at a glance. */
@@ -364,7 +369,7 @@ body.is-dragging-files, body.is-dragging-files * { cursor: grabbing !important; 
 .tree-guide::before { content: ''; position: absolute; z-index: 1; left: calc(var(--guide-x) - 0.5px); top: 11.5px; bottom: 0; width: 1px; background: color-mix(in srgb, var(--faint) 45%, transparent); pointer-events: none; }
 .tree-arrow.is-open { transform: rotate(90deg); }
 .tree-name { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.tree-name.is-dir { color: var(--text); }
+.tree-name.is-dir { color: inherit; }
 .tree-rename { flex: 1; min-width: 0; height: 19px; padding: 0 4px; margin-left: -5px; border-radius: 4px; border: 1px solid var(--accent); background: var(--bg-deep); outline: 0; font-weight: 500; }
 
 .search-box { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 8px; padding: 0 4px 0 9px; height: 28px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
@@ -393,9 +398,12 @@ body.is-dragging-files, body.is-dragging-files * { cursor: grabbing !important; 
 /* (Also ⇧⌘B's slide: margin, border and, once it is out of sight, visibility.) */
 .topbar { transition: background-color 0.32s ease, margin-top 0.24s var(--ease-out), border-color 0.24s, visibility 0s; }
 .app.no-topbar .topbar { transition: background-color 0.32s ease, margin-top 0.24s var(--ease-out), border-color 0.24s, visibility 0s linear 0.24s; }
-/* The editor and the navigator are solid: nothing shows through them, neither the desktop nor the stars, focused or not. */
-:root { --editor-bg: var(--bg-deep); }
-.editor-pane, .sidebar-slot { background: var(--editor-bg); }
+/* Everything is as see-through as the terminals: the editors, the navigator and the AI sidebar add no ground of their
+   own over the window's tint, so the Transparency slider moves them all alike. Only a solid (light) window gives them
+   their own shade, `--editor-bg`, which then costs no transparency. */
+:root { --editor-bg: var(--bg-deep); --panel-bg: transparent; }
+html[data-theme="light"]:not(.is-glass) { --panel-bg: var(--editor-bg); }
+.editor-pane, .sidebar-slot { background: var(--panel-bg); }
 /* On a light theme the editors and the terminals are one shade, a step apart: the terminals' ground is the theme's
    own, and the editors' (and the navigator's) a hair darker. The window is solid there, since the desktop showing
    through would turn the terminals a shade of its own. */
@@ -1021,7 +1029,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
    Its text is a point smaller than a note's, in the interface's sans unless another font is chosen (--agent).
    Its ground is half the editor's solid colour laid over the terminal's tint, so it sits halfway between the two, in
    shade and in how much of the desktop shows through. */
-.agent-slot { flex: none; position: relative; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--editor-bg) 50%, transparent); transition: width 0.24s var(--ease-out), border-color 0.24s, background-color 0.32s ease; }
+.agent-slot { flex: none; position: relative; border-left: 1px solid var(--line); background: var(--panel-bg); transition: width 0.24s var(--ease-out), border-color 0.24s, background-color 0.32s ease; }
 .agent-slot:not(.is-open) { border-left-color: transparent; }
 .agent-clip { position: absolute; inset: 0; overflow: hidden; overflow: clip; } /* clip: can't be scrolled, even by focus() */
 .agent-panel { position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; color: var(--text); font: 500 calc(14px * var(--notes-size, 1) - 1pt)/1.55 var(--agent, var(--ui)); transition: opacity 0.2s ease, transform 0.24s var(--ease-out); }
@@ -1226,7 +1234,7 @@ html.is-glass[data-theme="light"] .app {
   --editor-bg: color-mix(in srgb, color-mix(in srgb, var(--bg) 97%, var(--text)) 55%, transparent);
   --g-fill: color-mix(in srgb, var(--surface) 62%, transparent); --g-shine: rgb(255 255 255 / 0.85); --g-drop: rgb(0 0 0 / 0.14);
 }
-html.is-glass :is(.editor-pane, .sidebar-slot) { box-shadow: inset 0 1px 0 var(--g-shine); }
+/* (No lit top edge on the editors or the navigator: it sat right under the tab row's line and doubled it.) */
 html.is-glass .divider.is-row::after { background: linear-gradient(to bottom, transparent, var(--g-edge) 14%, var(--g-edge) 86%, transparent); }
 html.is-glass .divider.is-col::after { background: linear-gradient(to right, transparent, var(--g-edge) 14%, var(--g-edge) 86%, transparent); }
 html.is-glass .divider:hover::after, html.is-glass body.is-resizing .divider:active::after { background: var(--accent); }
@@ -1248,6 +1256,9 @@ html[data-theme="light"] { --float-fill: color-mix(in srgb, var(--surface) 66%, 
   box-shadow: inset 0 1px 0 var(--float-shine), 0 18px 50px -14px var(--float-drop); }
 :is(.palette, .tooltip, .update-notice, .toast, .counts-pop, .hidden-pop, .link-box, .findbar, .ask-box, .changes-bar, .tree-drag) { color: var(--text); font-family: var(--ui); }
 :is(.palette, .hidden-pop) :is(.palette-row, .hidden-row) { color: var(--text); }
+/* The settings pages read in the navigator's face. A font row keeps its own face (set on the row). */
+.palette.is-settings-pane { font-family: var(--mono); }
+.palette.is-settings-pane :is(input, .palette-row) { font-family: var(--mono); font-weight: 500; }
 .palette { border-radius: 14px; background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 74%, transparent); }
 .tooltip, .tree-drag { border-radius: 8px; }
 .ask-box.is-typing { background: var(--float-bg); }
@@ -1265,7 +1276,10 @@ html[data-theme="light"] { --rim-shine: rgb(255 255 255 / 0.9); --rim-edge: colo
     linear-gradient(to bottom, transparent, var(--rim-edge) 3%, var(--rim-edge) 55%, transparent) left / 1px 100% no-repeat,
     linear-gradient(to bottom, transparent, var(--rim-edge) 3%, var(--rim-edge) 55%, transparent) right / 1px 100% no-repeat,
     linear-gradient(to right, transparent, var(--rim-edge) 10%, var(--rim-edge) 90%, transparent) bottom / 100% 1px no-repeat; }
-.topbar { border-image: linear-gradient(to right, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
+/* The row's line fades only over its last 36px, short of where any tab can sit (the first starts past the window's
+   buttons), so a folder's outline always meets it at full strength; under each folder it has a gap (`--row-line`,
+   drawn by src/lib/rowLine.ts). Full screen has no corners to fade for. */
+.topbar { border-image: var(--row-line, linear-gradient(to right, transparent, var(--soft-line) 36px, var(--soft-line) calc(100% - 36px), transparent)) 1; }
 .sidebar-slot.is-open { border-image: linear-gradient(to bottom, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
 .divider.is-row::after { background: linear-gradient(to bottom, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }
 .divider.is-col::after { background: linear-gradient(to right, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }

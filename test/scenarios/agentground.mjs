@@ -1,4 +1,4 @@
-// The AI sidebar's ground: half the editor's solid colour over the terminal's tint, so between the two; a faint grid
+// The AI sidebar's ground: nothing over the window's tint, as see-through as the terminals and editors; a faint grid
 // behind the header and the conversation that is gone by the top of the box; glass on the box and on your messages;
 // the model button's list; the working animation in each agent's colours.
 export default async function ({ page, run, work, shot }) {
@@ -34,7 +34,7 @@ export default async function ({ page, run, work, shot }) {
       fieldBlur: cs('.agent-field').backdropFilter, userBlur: cs('.agent-msg.is-user').backdropFilter, fieldBg: cs('.agent-field').backgroundColor,
     };
   });
-  check('the ground is the editor colour at half strength over the window tint', /rgba?\(.*0\.5\)$/.test(look.slot) || /\/ 0\.5\)/.test(look.slot), `${look.slot}; editor ${look.editor}`);
+  check('the ground adds nothing over the window tint, like the editor', look.slot === 'rgba(0, 0, 0, 0)' && look.slot === look.editor, `${look.slot}; editor ${look.editor}`);
   check('the grid is drawn, with a fade', look.gridImage && /radial-gradient/.test(look.gridMask), look.gridMask);
   check('the grid layer ends above the box', look.upperBottom <= look.fieldTop, `${look.upperBottom} <= ${look.fieldTop}`);
   check('the box is glass', /blur/.test(look.fieldBlur) && /rgba|\/ 0\.6/.test(look.fieldBg), `${look.fieldBlur}; ${look.fieldBg}`);
@@ -160,7 +160,7 @@ export default async function ({ page, run, work, shot }) {
   const glassRow = await page.$('.palette-row:has(.palette-label:text-is("Liquid glass mode"))') ?? await page.$('text=Liquid glass mode');
   await glassRow?.click(); await at(500);
   const g = await page.evaluate(() => ({ on: document.documentElement.classList.contains('is-glass'), editor: getComputedStyle(document.querySelector('.editor-pane')).backgroundColor, pal: document.querySelector('.palette') && getComputedStyle(document.querySelector('.palette')).backdropFilter }));
-  check('liquid glass mode turns on, the editor goes see-through and the palette is glass', g.on && /\/ 0\.5|, 0\.5/.test(g.editor) && /blur/.test(g.pal || ''), JSON.stringify(g));
+  check('liquid glass mode turns on, the editor goes see-through and the palette is glass', g.on && g.editor === 'rgba(0, 0, 0, 0)' && /blur/.test(g.pal || ''), JSON.stringify(g));
   await page.screenshot({ path: `${process.env.SHOTS}/agentground-glass-palette.png` });
   await page.keyboard.press('Escape'); await at(200); await page.keyboard.press('Escape'); await at(400);
   await shot('agentground-glass');

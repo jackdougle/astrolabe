@@ -12,6 +12,9 @@ import { applyTheme, getTheme, THEMES, type Theme } from '../lib/themes';
 interface Row { /** The last of the recently used fonts: a line under it. */ rule?: boolean; theme?: Theme; size?: FontSizeKey; /** A slider on the right of the row. */ slider?: 'transparency'; key: string; label: string; detail?: string; hint?: string; positions?: number[]; /** `side`: chosen with ⌘ held. */ run: (side?: boolean) => void; preview?: () => void; /** CSS font stack the label is drawn in. */ face?: string; /** Google Fonts family to fetch once the row is on screen. */ load?: string }
 const LITERATA_FACE = '"Literata Variable", Georgia, serif';
 
+/** The settings pages: these read in the navigator's face (mono, medium), not the floating cards' sans. */
+const SETTINGS_PANES = new Set<PaletteMode>(['settings', 'appearance', 'fonts', 'behaviour', 'keys', 'themes']);
+
 const PLACEHOLDER: Record<PaletteMode, string> = {
   commands: 'Run a command',
   files: 'Open a note by name, last edited first (⌘↩: to the side). A . brings in other files, > commands',
@@ -373,7 +376,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
 
   return (
     <div className="palette-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="palette" role="dialog" aria-label="Palette">
+      <div className={`palette${SETTINGS_PANES.has(mode) ? ' is-settings-pane' : ''}`} role="dialog" aria-label="Palette">
         <input ref={inputRef} aria-label={binding ? 'Record a shortcut' : 'Search palette'} readOnly={!!binding} value={binding ? recording === undefined ? binding.title : 'Press a new shortcut • Esc to cancel' : query}
           placeholder={PLACEHOLDER[mode]} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} />
         {binding ? <div className="palette-list shortcut-editor" onKeyDown={(e) => { if (e.key === 'Escape') onKey(e); }}>
