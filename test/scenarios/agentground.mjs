@@ -137,7 +137,7 @@ export default async function ({ page, run, work, shot }) {
       const logo = document.querySelector('.agent-thinking-logo'); const ring = getComputedStyle(document.querySelector('.agent-field'), '::before');
       return { logo: logo && getComputedStyle(logo).color, anim: logo && getComputedStyle(logo).animationName, ring: ring.opacity, ringAnim: ring.animationName, word: document.querySelector('.agent-thinking-word')?.textContent };
     });
-    check(`${provider}: thinking shows in its colours with a running ring`, w.word === 'Thinking' && w.anim === 'ag-beat' && w.ring === '1' && w.ringAnim === 'ag-spin', JSON.stringify(w));
+    check(`${provider}: thinking shows in its colours with a running ring`, /^[a-z-]+$/.test(w.word || '') && w.anim === 'ag-beat' && w.ring === '1' && w.ringAnim === 'ag-spin', JSON.stringify(w));
     await page.screenshot({ path: `${process.env.SHOTS}/agentground-busy-${provider}.png`, clip });
   }
   await page.evaluate(() => { const c = window.__chat.getState(); window.__chat.setState({ provider: 'claude', turn: null, messages: c.messages.filter((m) => !m.pending) }); });

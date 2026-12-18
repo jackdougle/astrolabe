@@ -64,7 +64,12 @@ function Panel({ open }: { open: boolean }) {
 
   // Stays scrolled to the newest words while they stream, unless scrolled up to read.
   useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [chat.messages]);
-  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+  // The header floats over the top of the conversation: once text runs under it, each of its buttons shows its square.
+  const onScroll = () => {
+    const el = log.current; if (!el) return;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.closest('.agent-panel')?.classList.toggle('is-under', el.scrollTop > 2);
+  };
 
   // The box grows with what is typed, up to a third of the panel.
   useLayoutEffect(() => {
@@ -107,15 +112,15 @@ function Panel({ open }: { open: boolean }) {
           <div className="agent-head">
             <div className="agent-providers" role="tablist" aria-label="Agent">
               {PROVIDERS.map((p) => (
-                <button key={p.id} role="tab" aria-selected={p.id === chat.provider} className={`agent-provider${p.id === chat.provider ? ' is-on' : ''}`}
+                <button key={p.id} role="tab" aria-selected={p.id === chat.provider} className={`agent-provider agent-square${p.id === chat.provider ? ' is-on' : ''}`}
                   {...tip(p.name)} onClick={() => { setProvider(p.id); input.current?.focus(); }}>
                   <Icon name={p.logo} size={15} />
                 </button>
               ))}
             </div>
             <div className="agent-actions">
-              <button className="top-btn" {...tip('New conversation', 'agent.new')} onClick={() => { newChat(); input.current?.focus(); }}><Icon name="plus" size={15} /></button>
-              <button className="top-btn" {...tip('Hide sidebar', 'agent.toggle')} onClick={() => { setOpen(false); back(); }}><Icon name="x" size={14} /></button>
+              <button className="top-btn agent-square" {...tip('New conversation', 'agent.new')} onClick={() => { newChat(); input.current?.focus(); }}><Icon name="plus" size={15} /></button>
+              <button className="top-btn agent-square" {...tip('Hide sidebar', 'agent.toggle')} onClick={() => { setOpen(false); back(); }}><Icon name="x" size={14} /></button>
             </div>
           </div>
           <div className="agent-log" ref={log} onScroll={onScroll} onClick={onLogClick}>
@@ -138,9 +143,11 @@ function Panel({ open }: { open: boolean }) {
                 <button className="agent-chip-x" {...tip('Remove')} onClick={() => setQuote(null)}><Icon name="x" size={11} /></button>
               </div>
             )}
-            <div className={`agent-field${busy ? ' is-busy' : ''}`}>
+            {/* While an agent works, the box speaks for that agent (its name, its colours on the ring and the stop
+                button), even after another agent's logo is picked. */}
+            <div className={`agent-field${chat.turn ? ` is-busy tint-${chat.turn.provider}` : ''}`}>
               <textarea ref={input} className="agent-input" value={draft} rows={1} spellCheck={false}
-                placeholder={busy ? `${providerName(chat.provider)} is working…` : chat.quote ? 'Ask about this passage…' : `Message ${providerName(chat.provider)}`}
+                placeholder={chat.turn ? `${providerName(chat.turn.provider)} is working…` : chat.quote ? 'Ask about this passage…' : `Message ${providerName(chat.provider)}`}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
@@ -222,7 +229,7 @@ function Message({ m, showName }: { m: Msg; showName: boolean }) {
   return (
     <div className={`agent-msg is-agent tint-${m.provider}${m.pending ? ' is-pending' : ''}`}>
       {showName && <div className="agent-name">{providerName(m.provider)}</div>}
-      {items.map((it, i) => <ItemView key={i} it={it} />)}
+      {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} />)}
       {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} />}
       {m.error && <div className="agent-error">{m.error}</div>}
     </div>
@@ -239,7 +246,7 @@ const MORPH_FACES = [
   { family: '"Cutive Mono"', style: 'normal', weight: 400 },
   { family: '"Atkinson Hyperlegible Next Variable"', style: 'normal', weight: 800 },
 ];
-const MORPH_TICK = 90; // ms between steps of the wave
+const MORPH_TICK = 170; // ms between steps of the wave
 const MORPH_HOLD = 4; // steps a letter keeps its face
 
 /** A word whose letters keep changing font: a wave runs left to right, each letter takes a new face as it passes
@@ -272,7 +279,8 @@ function MorphWord({ text }: { text: string }) {
   return (
     <span className="agent-thinking-word" ref={ref} aria-label={text}>
       {letters.map((ch, i) => {
-        if (!widths || reducedMotion()) return <span key={i} className="agent-morph-ch">{ch}</span>;
+        // (Until the new word's letters are measured, after it changes, they show plain.)
+        if (!widths || widths.length !== letters.length || reducedMotion()) return <span key={i} className="agent-morph-ch">{ch}</span>;
         const step = Math.floor(Math.max(0, tick - i) / MORPH_HOLD);
         const face = (step * 3 + i * 5) % MORPH_FACES.length;
         const f = MORPH_FACES[face];
@@ -286,14 +294,31 @@ function MorphWord({ text }: { text: string }) {
   );
 }
 
-/** While an agent works and has said nothing yet: its logo pulsing in its own colour with rings going out from it,
-    and the word "Thinking" changing font letter by letter. */
+/** What the working line says: "thinking" first, then now and then another, chosen at random. */
+const WORKING_WORDS = ['thinking', 'slopping', 'scheming', 'uplifting', 'tokenmaxxing', 'cooking', 'yapping', 'vibing', 'bikeshedding',
+  'yak-shaving', 'hallucinating', 'overfitting', 'glazing', 'confabulating', 'doomscrolling'];
+const WORD_HOLD = [2600, 4200]; // ms a word stays, at least and at most
+
+/** While an agent works and has said nothing yet: its logo beating like a heart in its own colour, and a word
+    ("thinking", then others at random) changing font letter by letter. */
 function Thinking({ provider }: { provider: ProviderId }) {
   const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
+  const [word, setWord] = useState(WORKING_WORDS[0]);
+  useEffect(() => {
+    let t = 0;
+    const next = () => {
+      t = window.setTimeout(() => {
+        setWord((w) => { const rest = WORKING_WORDS.filter((x) => x !== w); return rest[Math.floor(Math.random() * rest.length)]; });
+        next();
+      }, WORD_HOLD[0] + Math.random() * (WORD_HOLD[1] - WORD_HOLD[0]));
+    };
+    next();
+    return () => window.clearTimeout(t);
+  }, []);
   return (
     <div className="agent-thinking" role="status" aria-label="Working">
       <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
-      <MorphWord text="Thinking" />
+      <MorphWord text={word} />
     </div>
   );
 }
@@ -417,16 +442,55 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
   );
 }
 
-function ItemView({ it }: { it: Item }) {
+function ItemView({ it, live }: { it: Item; live: boolean }) {
   if (it.kind === 'tool') {
     return <div className="agent-tool"><span className="agent-tool-name">{it.name}</span>{it.detail && <span className="agent-tool-detail">{tildify(it.detail)}</span>}</div>;
   }
-  return <Markdown text={it.text} />;
+  return <Markdown text={it.text} live={live} />;
 }
 
-function Markdown({ text }: { text: string }) {
+const CHAR_STEP = 3; // ms between one character's fade and the next's
+const CHAR_FADE = 140; // ms one character takes to come in (.agent-w in styles.css)
+const CHAR_LAG = 160; // the most the characters may fall behind the text that has arrived
+
+/** A reply's text, its characters coming in one after another, very fast, while it streams. Each character keeps
+ *  the moment it was first shown (`births`, by its place in the text), so when more text arrives and the HTML is
+ *  built again, a character still coming in carries on from where it was (a negative animation delay) instead of
+ *  starting over or popping in. A reply that was already finished when it was first shown appears all at once. */
+function Markdown({ text, live = false }: { text: string; live?: boolean }) {
+  const births = useRef<number[]>([]);
   const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: false, async: false }) as string), [text]);
-  return <div className="agent-md" dangerouslySetInnerHTML={{ __html: html }} />;
+  const out = useMemo(() => (live || births.current.length) && !reducedMotion() ? fadeChars(html, births.current) : html, [html, live]);
+  return <div className="agent-md" dangerouslySetInnerHTML={{ __html: out }} />;
+}
+
+function fadeChars(html: string, births: number[]) {
+  const root = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  const now = performance.now();
+  let last = births.length ? births[births.length - 1] : 0;
+  let i = 0;
+  for (const node of texts) {
+    const frag = document.createDocumentFragment();
+    let plain = '';
+    for (const ch of node.data) {
+      if (/\s/.test(ch)) { plain += ch; continue; }
+      if (births[i] === undefined) { last = Math.max(now, Math.min(last + CHAR_STEP, now + CHAR_LAG)); births[i] = last; }
+      const age = now - births[i++];
+      if (age >= CHAR_FADE) { plain += ch; continue; }
+      if (plain) { frag.append(plain); plain = ''; }
+      const c = document.createElement('span');
+      c.className = 'agent-w';
+      c.style.animationDelay = `${Math.round(-age)}ms`;
+      c.textContent = ch;
+      frag.append(c);
+    }
+    if (plain) frag.append(plain);
+    node.replaceWith(frag);
+  }
+  return root.innerHTML;
 }
 
 /** Scrolls only the menu's own list so `row` shows (unlike scrollIntoView, which scrolls every box around it). */

@@ -26,6 +26,7 @@ import { AgentPanel, agentWidth } from './AgentPanel';
 import { useChat } from '../lib/agent';
 import { Starfield } from './Starfield';
 import { useRowLine } from '../lib/rowLine';
+import { useTermGround } from '../lib/termGround';
 import { TerminalPane } from './TerminalPane';
 
 export function App() {
@@ -100,6 +101,7 @@ export function App() {
   useEffect(() => { document.documentElement.style.setProperty('--zoom', String(zoom)); }, [zoom]);
   useEffect(() => { document.documentElement.classList.toggle('is-glass', !!settings.glass); }, [settings.glass]);
   useRowLine();
+  useTermGround();
   // The blur behind the window. macOS's usual 'under-window' material is an opaque grey, so making the window more
   // see-through over it only greys the theme's colour. Past 10% (and always in liquid glass mode) the window uses the
   // HUD material instead, a clear, nearly neutral dark glass, so it gets clearer without changing hue. Light themes
@@ -130,7 +132,7 @@ export function App() {
   if (!ready) return null;
   return (
     <div className={`app${fullscreen ? ' is-fullscreen' : ''}${settings.topBar === false ? ' no-topbar' : ''}`}>
-      {settings.starfield && <Starfield />}
+      <div className="ground" aria-hidden="true"><div className="ground-side" /><div className="ground-term">{settings.starfield && <Starfield />}</div></div>
       <TabStrip />
       <div className="app-body">
         <Sidebar />
