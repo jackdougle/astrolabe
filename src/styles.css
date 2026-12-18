@@ -344,7 +344,7 @@ body.is-moving-pane .stack { pointer-events: none; }
 .side-note { padding: 8px 14px; color: var(--faint); }
 .filetree, .searchpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tree-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-bottom: 12px; }
-.treerow { display: flex; align-items: center; gap: 3px; height: 23px; padding-right: 8px; color: color-mix(in srgb, var(--text) 72%, var(--dim)); white-space: nowrap; }
+.treerow { display: flex; align-items: center; gap: 3px; height: 23px; padding-right: 8px; color: color-mix(in srgb, var(--text) 45%, var(--dim)); white-space: nowrap; }
 .treerow:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
 .treerow.is-active { background: var(--surface); color: var(--text); }
 /* The file that is open reads in the accent colour, so it can be found at a glance. */
