@@ -330,7 +330,7 @@ body.is-moving-pane .stack { pointer-events: none; }
 /* The bar at the navigator's foot (Sidebar.tsx): 24px buttons, --per-line of them to a line. A navigator too narrow for that wraps sooner. */
 /* The foot never scrolls, sideways or otherwise (a bar that scrolled showed a white square where its scrollbars met).
    Its buttons are centred across and down. */
-.side-foot { flex: none; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 10px; border-top: 1px solid var(--line); overflow: hidden; overscroll-behavior: none; }
+.side-foot { flex: none; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 10px; overflow: hidden; overscroll-behavior: none; }
 .side-foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; width: calc(var(--per-line, 4) * 28px - 4px); max-width: 100%; }
 .side-foot button { width: 24px; height: 24px; }
 .side-foot button.is-on { color: var(--accent); }
@@ -1280,7 +1280,7 @@ html[data-theme="light"] { --rim-shine: rgb(255 255 255 / 0.9); --rim-edge: colo
    buttons), so a folder's outline always meets it at full strength; under each folder it has a gap (`--row-line`,
    drawn by src/lib/rowLine.ts). Full screen has no corners to fade for. */
 .topbar { border-image: var(--row-line, linear-gradient(to right, transparent, var(--soft-line) 36px, var(--soft-line) calc(100% - 36px), transparent)) 1; }
-.sidebar-slot.is-open { border-image: linear-gradient(to bottom, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
+.sidebar-slot.is-open, .agent-slot.is-open { border-image: linear-gradient(to bottom, transparent, var(--soft-line) 6%, var(--soft-line) 94%, transparent) 1; }
 .divider.is-row::after { background: linear-gradient(to bottom, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }
 .divider.is-col::after { background: linear-gradient(to right, transparent, var(--soft-line) 14%, var(--soft-line) 86%, transparent); }
 .divider:hover::after, body.is-resizing .divider:active::after { background: var(--accent); }
