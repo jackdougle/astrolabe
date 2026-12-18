@@ -897,11 +897,12 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .rv-pill:hover { opacity: 1; }
 /* In a rendered note: the block or list item that changed, and above it a box with what was there before. */
 .rich .rv-add { --rv-tint: color-mix(in srgb, var(--rv-add) 13%, transparent); --rv-bar: var(--rv-add); }
-/* A change is tinted, with a little room between its text and the bar at its left. The tint reaching out to the bar
-   is drawn solid (the tint over the note's ground), since it lies over the bar's own shadow and must hide all but the
-   bar's 3px. */
-.rich :is(.rv-add, .rv-old) { --rv-out: 11px; background: var(--rv-tint); border-radius: 2px;
-  box-shadow: calc(0px - var(--rv-out)) 0 0 color-mix(in srgb, var(--rv-bar) 13%, var(--editor-bg)), calc(0px - var(--rv-out) - 3px) 0 0 var(--rv-bar); }
+/* A change is tinted, with a little room between its text and the 3px bar at its left. The room and the bar are one
+   strip beside the block (::after): the same see-through tint as the block, then the bar, so nothing there is solid
+   but the bar itself, however see-through the window is. */
+.rich :is(.rv-add, .rv-old) { --rv-out: 11px; position: relative; background: var(--rv-tint); border-radius: 0 2px 2px 0; }
+.rich :is(.rv-add, .rv-old)::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(-3px - var(--rv-out)); width: calc(3px + var(--rv-out));
+  border-radius: 2px 0 0 2px; background: linear-gradient(to right, var(--rv-bar) 3px, var(--rv-tint) 3px); pointer-events: none; }
 /* A list item's tint and bar reach out past its bullet. */
 .rich li.rv-add { --rv-out: calc(1.5em + 11px); }
 /* Above each change, at its right, its buttons; under them what was there before, as wide as the note and set as its text is. */
