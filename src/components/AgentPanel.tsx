@@ -147,7 +147,7 @@ function Panel({ open }: { open: boolean }) {
               <div className="agent-bar">
                 <button className={`agent-edit${chat.edit ? ' is-on' : ''}`} aria-pressed={chat.edit}
                   {...tip(chat.edit ? 'The agent can change files (changes to an open file wait for you to accept them). Click for read only' : 'Read only. Click to let the agent change files')}
-                  onClick={() => { setEdit(!chat.edit); input.current?.focus(); }}><Icon name="note" size={12} />Edit</button>
+                  onClick={() => { setEdit(!chat.edit); input.current?.focus(); }}><Icon name="note" size={12} /><span className="agent-word">Edit</span></button>
                 <ModelMenu provider={chat.provider} label={model} done={() => input.current?.focus()} />
                 <Variants provider={chat.provider} done={() => input.current?.focus()} />
                 {busy
@@ -237,9 +237,9 @@ function Thinking({ provider }: { provider: ProviderId }) {
   );
 }
 
-/** The model button opens a list above it of every agent's models, the agent in use first; the chosen one has a
-    tick. Picking another agent's model switches to that agent. Typing narrows the list; a long section shows its
-    first SHORT models and a row for the rest. Arrows move, Enter picks, Esc or a click elsewhere closes it. ⇧⇥ in
+/** The model button opens a list above it of the chosen agent's models (one row per model: its efforts and fast
+    mode are the buttons beside it); the chosen one has a tick. Typing narrows the list; a long list shows its first
+    SHORT models and a row for the rest. Arrows move, Enter picks, Esc or a click elsewhere closes it. ⇧⇥ in
     the box still steps through the current agent's models without opening it. */
 const SHORT = 20;
 function ModelMenu({ provider, label, done }: { provider: ProviderId; label: string; done: () => void }) {
@@ -251,7 +251,7 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   const find = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const chat = useChat();
-  const order = [provider, ...PROVIDERS.map((p) => p.id).filter((id) => id !== provider)];
+  const order = [provider];
   const chosenKey = (p: ProviderId) => chosenOf(p).group.key;
   const chosen = (p: ProviderId, m: ModelGroup) => p === provider && m.key === chosenKey(p);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -268,7 +268,7 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   const at = Math.max(0, rows.findIndex((r) => chosen(r.provider, r.model)));
   useEffect(() => {
     if (!open) return;
-    for (const p of PROVIDERS) void verify(p.id); // fills in the lists of agents not asked yet
+    void verify(provider);
     setHot(at); setQ(''); setAll([]);
     find.current?.focus();
     list.current?.querySelector('.agent-menu-row.is-on')?.scrollIntoView({ block: 'nearest' });
@@ -283,7 +283,7 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   return (
     <div className="agent-model-wrap" ref={box}>
       <button className={`agent-model${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
-        {...(open ? {} : tip('Model, for any agent (⇧⇥ for this agent\'s next)'))}
+        {...(open ? {} : tip(`${label}: ${providerName(provider)} model (⇧⇥ for the next)`))}
         onClick={() => { if (open) { setOpenMenu(false); done(); } else setOpenMenu(true); }}>
         <span className="agent-model-name">{label}</span><Icon name="chevron" size={10} />
       </button>
@@ -328,22 +328,22 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
 /** Beside the model, when it comes in several efforts or speeds: a button that steps through its efforts
     (right-click goes back) and a Fast button. Each switches to the model id the agent lists for that variant. */
 function Variants({ provider, done }: { provider: ProviderId; done: () => void }) {
-  useChat((c) => `${c.models?.[provider]}|${c.status[provider]?.models?.length}`);
+  useChat((c) => `${c.models?.[provider]}|${c.tune?.[provider]?.effort}|${c.tune?.[provider]?.fast}|${c.status[provider]?.models?.length}`);
   const v = variantChoices(provider);
   return (
     <>
       {v.efforts.length > 1 && (
-        <button className="agent-effort" {...tip(`Effort: ${v.efforts.map(effortName).join(', ')}. Click for the next`)}
+        <button className="agent-effort" {...tip(`Effort: ${effortName(v.effort)} (of ${v.efforts.map(effortName).join(', ')}). Click for the next, right-click for the one before`)}
           onClick={() => { cycleEffort(1); done(); }} onContextMenu={(e) => { e.preventDefault(); cycleEffort(-1); done(); }}>
           <span className="agent-effort-bars" data-level={Math.max(0, v.efforts.indexOf(v.effort))} data-of={v.efforts.length}>
             {v.efforts.map((e, i) => <i key={e || 'std'} className={i <= v.efforts.indexOf(v.effort) ? 'is-on' : ''} />)}
           </span>
-          {effortName(v.effort)}
+          <span className="agent-word">{effortName(v.effort)}</span>
         </button>
       )}
       {v.canFast && (
         <button className={`agent-fast${v.fast ? ' is-on' : ''}`} aria-pressed={v.fast} {...tip(v.fast ? 'Fast is on. Click for standard speed' : 'Click for the fast version')}
-          onClick={() => { toggleFast(); done(); }}><Icon name="bolt" size={11} />Fast</button>
+          onClick={() => { toggleFast(); done(); }}><Icon name="bolt" size={11} /><span className="agent-word">Fast</span></button>
       )}
     </>
   );

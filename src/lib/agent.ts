@@ -28,7 +28,7 @@ export interface Msg {
   /** What the agent said and did, in order (agent messages). */
   items?: Item[]; error?: string; pending?: boolean;
 }
-export interface Model { id: string; name: string }
+export interface Model { id: string; name: string; efforts?: string[]; defaultEffort?: string; fast?: boolean }
 export interface Status { installed: boolean; signedIn: boolean | null; detail?: string; login: string; install: string; models?: Model[]; checking?: boolean; at: number }
 
 interface Chat {
@@ -38,6 +38,8 @@ interface Chat {
   provider: ProviderId;
   /** The model picked for each provider ('' or none: the program's own default). */
   models: Partial<Record<ProviderId, string>>;
+  /** Effort and fast mode chosen per agent, for agents that take them as flags (Claude Code, Codex). */
+  tune?: Partial<Record<ProviderId, { effort: string; fast: boolean }>>;
   /** The agent may change files (they show as changes to accept or reject in an open file). */
   edit: boolean;
   messages: Msg[];
@@ -65,6 +67,10 @@ function load(): Chat {
     if (!got || typeof got !== 'object') return base;
     const chat: Chat = { ...base, ...got, status: {}, quote: null };
     if (!PROVIDERS.some((p) => p.id === chat.provider)) chat.provider = base.provider;
+    // Claude Code's models were once kept by family alias; they are full ids now, which carry their version.
+    const was = chat.models?.claude;
+    const full: Record<string, string> = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
+    if (was && full[was]) chat.models = { ...chat.models, claude: full[was] };
     // A turn still running survives a reload in place (the program keeps going in the main process). After a
     // relaunch it has gone.
     if (chat.turn && !resumed()) {
@@ -120,14 +126,15 @@ export function modelsOf(provider: ProviderId): Model[] {
   return C().status[provider]?.models ?? [{ id: '', name: 'Default' }];
 }
 
-// ---------- models grouped by variant ----------
-// Cursor and Antigravity list each model once per effort and speed ("gpt-6.2-sol-low-fast", "gemini-4-neon-high").
-// Those are folded into one model whose variants the bar under the box steps through: an effort button and a Fast
-// button, each of which switches to the model id that matches. Other agents' models are each their own group.
+// ---------- models, their efforts and fast mode ----------
+// Each model is one row in the model menu. Its variants (effort levels, fast or not) are chosen with the effort and
+// Fast buttons beside it. Cursor and Antigravity list each variant as its own model id ("gpt-6.2-sol-low-fast",
+// "gemini-4-neon-high"), so those ids are folded into one model and the buttons switch between them. Claude Code and
+// Codex take effort and fast as flags, so their models say which they offer and the choice travels with each message.
 export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-const EFFORT_NAMES: Record<string, string> = { '': 'Standard', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+const EFFORT_NAMES: Record<string, string> = { '': 'Default', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 export const effortName = (e: string) => EFFORT_NAMES[e] ?? e;
-const GROUPED: ProviderId[] = ['cursor', 'antigravity'];
+const IN_ID: ProviderId[] = ['cursor', 'antigravity'];
 export interface Variant { id: string; effort: string; fast: boolean }
 export interface ModelGroup { key: string; name: string; variants: Variant[] }
 
@@ -138,33 +145,46 @@ function splitId(id: string) {
   return { key: parts.filter((t) => t !== effort && t !== 'fast').join('-'), effort, fast };
 }
 const plainName = (name: string) => name.replace(/\b(None|Minimal|Low|Medium|High|Extra High|XHigh|Max|Fast)\b/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+const byEffort = (x: Variant, y: Variant) => EFFORTS.indexOf(x.effort) - EFFORTS.indexOf(y.effort) || Number(x.fast) - Number(y.fast);
 const groupCache = new WeakMap<Model[], ModelGroup[]>();
 
 /** A provider's models as groups, in the order the provider lists them (its default first). */
 export function groupsOf(provider: ProviderId, models = modelsOf(provider)): ModelGroup[] {
-  if (!GROUPED.includes(provider)) return models.map((m) => ({ key: m.id, name: m.name, variants: [{ id: m.id, effort: '', fast: false }] }));
   const hit = groupCache.get(models);
   if (hit) return hit;
   const out: ModelGroup[] = [];
-  const byKey = new Map<string, ModelGroup>();
-  for (const m of models) {
-    if (!m.id) { out.push({ key: '', name: m.name, variants: [{ id: '', effort: '', fast: false }] }); continue; }
-    const { key, effort, fast } = splitId(m.id);
-    let g = byKey.get(key);
-    if (!g) { g = { key, name: plainName(m.name) || m.name, variants: [] }; byKey.set(key, g); out.push(g); }
-    if (!effort && !fast) g.name = m.name; // the plain variant's own name is the model's name
-    g.variants.push({ id: m.id, effort, fast });
+  if (!IN_ID.includes(provider)) {
+    for (const m of models) {
+      const efforts = m.efforts?.length ? (m.defaultEffort ? m.efforts : ['', ...m.efforts]) : [''];
+      const variants = efforts.flatMap((effort) => (m.fast ? [false, true] : [false]).map((fast) => ({ id: m.id, effort, fast })));
+      out.push({ key: m.id, name: m.name, variants });
+    }
+  } else {
+    const byKey = new Map<string, ModelGroup>();
+    for (const m of models) {
+      if (!m.id) { out.push({ key: '', name: m.name, variants: [{ id: '', effort: '', fast: false }] }); continue; }
+      const { key, effort, fast } = splitId(m.id);
+      let g = byKey.get(key);
+      if (!g) { g = { key, name: plainName(m.name) || m.name, variants: [] }; byKey.set(key, g); out.push(g); }
+      if (!effort && !fast) g.name = m.name; // the plain variant's own name is the model's name
+      g.variants.push({ id: m.id, effort, fast });
+    }
+    for (const g of out) g.variants.sort(byEffort);
   }
-  for (const g of out) g.variants.sort((x, y) => EFFORTS.indexOf(x.effort) - EFFORTS.indexOf(y.effort) || Number(x.fast) - Number(y.fast));
   groupCache.set(models, out);
   return out;
 }
 /** The group and variant a provider's chosen model belongs to. */
 export function chosenOf(provider: ProviderId) {
-  const id = C().models?.[provider] ?? '';
+  const c = C();
+  const id = c.models?.[provider] ?? '';
   const groups = groupsOf(provider);
-  for (const g of groups) { const v = g.variants.find((x) => x.id === id); if (v) return { group: g, variant: v }; }
-  return { group: groups[0] ?? { key: '', name: id || 'Default', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
+  const g = groups.find((x) => x.variants.some((v) => v.id === id));
+  if (!g) return { group: groups[0] ?? { key: '', name: id || 'Default', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
+  if (IN_ID.includes(provider)) return { group: g, variant: g.variants.find((v) => v.id === id)! };
+  const model = modelsOf(provider).find((m) => m.id === id);
+  const tune = c.tune?.[provider];
+  return { group: g, variant: variantFor(g, tune?.effort ?? model?.defaultEffort ?? '', !!tune?.fast) };
 }
 /** The variant of a group to use: the effort and speed asked for if it has them, else as near as it has. */
 function variantFor(g: ModelGroup, effort: string, fast: boolean): Variant {
@@ -173,15 +193,26 @@ function variantFor(g: ModelGroup, effort: string, fast: boolean): Variant {
   for (const f of [fast, !fast]) for (const e of efforts) { const v = has(e, f); if (v) return v; }
   return g.variants[0];
 }
+function setVariant(provider: ProviderId, v: Variant) {
+  if (provider !== C().provider) setProvider(provider);
+  set((c) => ({ models: { ...c.models, [provider]: v.id }, tune: { ...c.tune, [provider]: { effort: v.effort, fast: v.fast } } }));
+}
+/** What goes with a message besides the model: the effort and fast mode, for agents that take them as flags. */
+function flagsFor(provider: ProviderId): { effort?: string; fast?: boolean } {
+  if (IN_ID.includes(provider)) return {};
+  const { group, variant } = chosenOf(provider);
+  const offersFast = group.variants.some((v) => v.fast);
+  return { effort: variant.effort || undefined, fast: offersFast ? variant.fast : undefined };
+}
 /** Picks a model group (from the menu), keeping the effort and speed in use where it can. */
 export function setGroup(group: ModelGroup, provider: ProviderId = C().provider) {
   const now = provider === C().provider ? chosenOf(provider).variant : { effort: '', fast: false };
-  setModel(variantFor(group, now.effort, now.fast).id, provider);
+  setVariant(provider, variantFor(group, now.effort, now.fast));
 }
 /** The efforts the chosen model comes in, and whether it comes both fast and not. */
 export function variantChoices(provider: ProviderId) {
   const { group, variant } = chosenOf(provider);
-  const efforts = [...new Set(group.variants.map((v) => v.effort))];
+  const efforts = [...new Set(group.variants.map((v) => v.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
   const speeds = new Set(group.variants.map((v) => v.fast));
   return { efforts, effort: variant.effort, canFast: speeds.size > 1, fast: variant.fast };
 }
@@ -192,14 +223,14 @@ export function cycleEffort(step = 1) {
   const { efforts } = variantChoices(p);
   if (efforts.length < 2) return;
   const next = efforts[(efforts.indexOf(variant.effort) + step + efforts.length) % efforts.length];
-  setModel(variantFor(group, next, variant.fast).id, p);
+  setVariant(p, variantFor(group, next, variant.fast));
 }
 /** Switches the chosen model between its fast and its standard speed. */
 export function toggleFast() {
   const p = C().provider;
   const { group, variant } = chosenOf(p);
   const v = group.variants.find((x) => x.effort === variant.effort && x.fast !== variant.fast) ?? variantFor(group, variant.effort, !variant.fast);
-  if (v.fast !== variant.fast) setModel(v.id, p);
+  if (v.fast !== variant.fast) setVariant(p, v);
 }
 export function modelName(provider: ProviderId) {
   return chosenOf(provider).group.name;
@@ -278,7 +309,7 @@ export async function send(text: string, quote: Quote | null = C().quote) {
   const turnId = newId();
   const session = c.sessions[provider]?.id;
   set({ messages: [...c.messages, user, reply], quote: null, turn: { id: turnId, msg: reply.id, provider, session }, open: true });
-  const ok = await api.agent.send(turnId, { provider, prompt, cwd: workDir(), session, edit: c.edit, model: c.models?.[provider] || undefined }).catch(() => false);
+  const ok = await api.agent.send(turnId, { provider, prompt, cwd: workDir(), session, edit: c.edit, model: c.models?.[provider] || undefined, ...flagsFor(provider) }).catch(() => false);
   if (!ok) finish(turnId, 'Could not start the agent.');
   return true;
 }

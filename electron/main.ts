@@ -1077,7 +1077,8 @@ function registerIpc() {
     try { if (!fs.statSync(cwd).isDirectory()) cwd = os.homedir(); } catch { cwd = os.homedir(); }
     await userPathReady;
     if (!watchedForTurns.has(e.sender)) { watchedForTurns.add(e.sender); e.sender.once('destroyed', () => stopTurnsOf(e.sender)); }
-    startTurn(e.sender, turnId, { provider: spec.provider, prompt: spec.prompt, cwd, session: spec.session || undefined, edit: !!spec.edit, model: typeof spec.model === 'string' && /^[\w.:\-/]+$/.test(spec.model) ? spec.model : undefined }, agentEnv);
+    startTurn(e.sender, turnId, { provider: spec.provider, prompt: spec.prompt, cwd, session: spec.session || undefined, edit: !!spec.edit, model: typeof spec.model === 'string' && /^[\w.:\-/]+$/.test(spec.model) ? spec.model : undefined,
+      effort: typeof spec.effort === 'string' && /^(none|minimal|low|medium|high|xhigh|max)$/.test(spec.effort) ? spec.effort : undefined, fast: typeof spec.fast === 'boolean' ? spec.fast : undefined }, agentEnv);
     return true;
   });
   ipcMain.on('agent:stop', (_e, turnId: unknown) => { if (typeof turnId === 'string') stopTurn(turnId); });

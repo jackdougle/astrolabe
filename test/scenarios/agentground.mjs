@@ -67,24 +67,28 @@ export default async function ({ page, run, work, shot }) {
   await page.click('.agent-menu-row:nth-of-type(3)'); await at(250);
   const clicked2 = await page.evaluate(() => ({ label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude }));
   check('clicking another model picks that one', clicked2.label === menu?.rows[2] && !!clicked2.model, JSON.stringify(clicked2));
-  // Every agent's models are in the same list; picking another agent's switches to that agent.
-  await page.click('.agent-model'); await at(4000);
-  const groups = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-group')].map((g) => ({ head: g.querySelector('.agent-menu-head')?.textContent, n: g.querySelectorAll('.agent-menu-row').length })));
-  console.log('groups', JSON.stringify(groups));
-  check('the list has a section for each agent, this one first', groups.length === 4 && /^Claude Code/.test(groups[0].head), JSON.stringify(groups));
-  check('long sections are cut to 20 with a row for the rest', groups.every((g) => g.n <= 21), JSON.stringify(groups));
-  await page.keyboard.type('opus'); await at(300);
-  const found = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-row')].map((r) => r.textContent));
-  check('typing narrows the list to matching models across agents', found.length > 0 && found.every((t) => /opus/i.test(t)), JSON.stringify(found.slice(0, 8)));
-  await page.keyboard.press('Escape'); await at(200); await page.click('.agent-model'); await at(400);
-  const other = await page.$('.agent-menu-group.tint-codex .agent-menu-row:nth-of-type(2)') ?? await page.$('.agent-menu-group.tint-cursor .agent-menu-row:nth-of-type(2)');
-  if (other) {
-    const want = await other.evaluate((r) => ({ name: r.textContent, agent: r.closest('.agent-menu-group').className.match(/tint-(\w+)/)[1] }));
-    await other.click(); await at(300);
-    const now = await page.evaluate(() => ({ provider: window.__chat.getState().provider, label: document.querySelector('.agent-model-name')?.textContent }));
-    check('picking another agent\'s model switches to that agent and model', now.provider === want.agent && now.label === want.name, JSON.stringify({ want, now }));
-    await page.evaluate(() => window.__chat.setState({ provider: 'claude' })); await at(200);
-  } else check('another agent has models to pick', false, JSON.stringify(groups));
+  // Only the chosen agent's models are listed; Claude Code's carry their version numbers.
+  await page.click('.agent-model'); await at(1500);
+  const groups = await page.evaluate(() => [...document.querySelectorAll('.agent-menu-group')].map((g) => ({ head: g.querySelector('.agent-menu-head')?.textContent, rows: [...g.querySelectorAll('.agent-menu-row')].map((r) => r.textContent) })));
+  check('the list holds only the chosen agent\'s models', groups.length === 1 && /^Claude Code/.test(groups[0].head), JSON.stringify(groups));
+  check('Claude Code\'s models show their numbers', ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'].every((n) => groups[0]?.rows.includes(n)), JSON.stringify(groups[0]?.rows));
+  await page.click('.agent-menu-row:nth-of-type(3)'); await at(300); // Opus 5.5
+  const opus = await page.evaluate(() => ({ effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast') }));
+  check('Opus has an effort button and a Fast button', !!opus.effort && opus.fast, JSON.stringify(opus));
+  await page.click('.agent-effort'); await page.click('.agent-effort'); await page.click('.agent-fast'); await at(200);
+  const tuned = await page.evaluate(() => ({ tune: window.__chat.getState().tune?.claude, model: window.__chat.getState().models?.claude }));
+  check('effort and fast are kept for Claude Code', tuned.model === 'claude-opus-5-5' && tuned.tune?.effort === 'medium' && tuned.tune?.fast === true, JSON.stringify(tuned));
+  await page.click('.agent-model'); await at(300); await page.click('.agent-menu-row:nth-of-type(4)'); await at(300); // Sonnet 5.5
+  const sonnet = await page.evaluate(() => ({ effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast') }));
+  check('Sonnet keeps the effort and has no Fast button', /Medium/.test(sonnet.effort ?? '') && !sonnet.fast, JSON.stringify(sonnet));
+  await page.screenshot({ path: `${process.env.SHOTS}/agentground-claude-bar.png`, clip });
+  // Codex: its catalog's efforts and Fast tier.
+  await page.click('.agent-provider:nth-child(2)'); await at(5000);
+  await page.click('.agent-model'); await at(300); await page.click('.agent-menu-row:nth-of-type(2)'); await at(300);
+  const codex = await page.evaluate(() => ({ model: document.querySelector('.agent-model-name')?.textContent, effort: document.querySelector('.agent-effort')?.textContent, fast: !!document.querySelector('.agent-fast') }));
+  check('a Codex model has its effort (its default first) and Fast', /Medium/.test(codex.effort ?? '') && codex.fast, JSON.stringify(codex));
+  await page.screenshot({ path: `${process.env.SHOTS}/agentground-codex-bar.png`, clip });
+  await page.click('.agent-provider:nth-child(4)'); await at(8000);
   // Cursor's variants fold into one model each, with an effort button and a Fast button beside it.
   const cur = await page.evaluate(() => {
     const ids = (window.__chat.getState().status.cursor?.models ?? []).map((m) => m.id);
@@ -103,7 +107,7 @@ export default async function ({ page, run, work, shot }) {
     check('Fast switches to the fast id of the same effort', f1.id === `${e1}-fast` && f1.on, JSON.stringify(f1));
     await page.screenshot({ path: `${process.env.SHOTS}/agentground-cursor.png`, clip });
     await page.click('.agent-model'); await at(400);
-    const cg = await page.evaluate(() => { const g = document.querySelector('.agent-menu-group.tint-cursor'); return { rows: g?.querySelectorAll('.agent-menu-row').length, more: g?.querySelector('.agent-menu-more')?.textContent, first: g?.querySelector('.agent-menu-row')?.textContent }; });
+    const cg = await page.evaluate(() => { const g = document.querySelector('.agent-menu-group.tint-cursor'); if (document.querySelectorAll('.agent-menu-group').length !== 1) return { rows: -1 }; return { rows: g?.querySelectorAll('.agent-menu-row').length, more: g?.querySelector('.agent-menu-more')?.textContent, first: g?.querySelector('.agent-menu-row')?.textContent }; });
     check('Cursor\'s section shows 20 or so models and a row for the rest', cg.rows >= 18 && cg.rows <= 21 && /^Show all \d+$/.test(cg.more ?? ''), JSON.stringify(cg));
     await page.screenshot({ path: `${process.env.SHOTS}/agentground-cursor-menu.png`, clip });
     await page.keyboard.press('Escape'); await at(200);

@@ -1139,7 +1139,10 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-bar { display: flex; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--faint); }
 .agent-edit, .agent-model { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-edit:hover, .agent-model:hover, .agent-model.is-open { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
-.agent-model-wrap { position: relative; min-width: 0; display: flex; }
+.agent-model-wrap { position: relative; min-width: 4.5em; flex: 0 1 auto; display: flex; }
+/* A narrow bar keeps the model's name whole: Edit, the effort and Fast drop their words and keep their marks. */
+.agent-bar { container-type: inline-size; }
+@container (max-width: 300px) { .agent-bar .agent-word { display: none; } }
 /* Effort and speed of the chosen model, when it comes in several (Cursor, Antigravity). */
 .agent-effort, .agent-fast { flex: none; display: flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-effort:hover, .agent-fast:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }

@@ -22,10 +22,11 @@ export type AgentEvent =
   | { t: 'tool'; name: string; detail?: string }
   | { t: 'done'; error?: string };
 
-export interface TurnSpec { provider: ProviderId; prompt: string; cwd: string; session?: string; edit: boolean; model?: string }
+export interface TurnSpec { provider: ProviderId; prompt: string; cwd: string; session?: string; edit: boolean; model?: string; /** Effort level, for agents that take it as a flag (Claude Code, Codex). */ effort?: string; /** Fast mode (Claude Code) or the fast service tier (Codex). */ fast?: boolean }
 
 /** A model the sidebar can pick for a provider. An empty id is the program's own default (no flag given). */
-export interface Model { id: string; name: string }
+/** A model; `efforts` and `fast` are what the agent can be asked for alongside it (as flags, not in the id). */
+export interface Model { id: string; name: string; efforts?: string[]; defaultEffort?: string; fast?: boolean }
 const DEFAULT: Model = { id: '', name: 'Default' };
 
 interface Provider {
@@ -55,7 +56,9 @@ const PROVIDERS: Record<ProviderId, Provider> = {
   claude: {
     bin: 'claude',
     args: (s) => ['-p', s.prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--permission-mode', s.edit ? 'acceptEdits' : 'default', ...(s.model ? ['--model', s.model] : []), ...(s.session ? ['--resume', s.session] : [])],
+      '--permission-mode', s.edit ? 'acceptEdits' : 'default', ...(s.model ? ['--model', s.model] : []), ...(s.effort ? ['--effort', s.effort] : []),
+      // Fast mode is a setting, not a flag; given either way so the sidebar's choice wins over the user's own default.
+      ...(s.fast != null ? ['--settings', JSON.stringify({ fastMode: !!s.fast })] : []), ...(s.session ? ['--resume', s.session] : [])],
     read: (m, emit, turn) => {
       if (m.type === 'system' && m.subtype === 'init' && m.session_id) emit({ t: 'session', id: m.session_id });
       else if (m.type === 'stream_event' && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta' && !m.parent_tool_use_id) {
@@ -77,15 +80,25 @@ const PROVIDERS: Record<ProviderId, Provider> = {
     status: { args: ['auth', 'status'], signedIn: (code, out) => code === 0 && !/not (logged|signed) in|"loggedIn":\s*false/i.test(out) },
     login: 'claude auth login',
     install: 'curl -fsSL https://claude.ai/install.sh | bash',
-    // Claude Code has no command that lists models. The family names always mean the newest of each.
-    models: async () => [{ id: 'claude-fable-5-2', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }],
+    // Claude Code has no command that lists models. Every model takes --effort; fast mode works on Fable and Opus
+    // (checked 2026-12-17: Sonnet and Haiku report fast_mode_state "off" when asked for it).
+    models: async () => {
+      const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+      return [
+        { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts, fast: true },
+        { id: 'claude-opus-5-5', name: 'Opus 5.5', efforts, fast: true },
+        { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', efforts },
+        { id: 'claude-haiku-5-5', name: 'Haiku 5.5', efforts },
+      ];
+    },
   },
   codex: {
     bin: 'codex',
     // `exec resume` takes no sandbox flag, so the sandbox and approvals are set through config for both. Approvals
     // never: nothing can answer them here, and the sandbox is the limit instead.
     args: (s) => {
-      const opts = ['--json', '--skip-git-repo-check', '-c', `sandbox_mode="${s.edit ? 'workspace-write' : 'read-only'}"`, '-c', 'approval_policy="never"', ...(s.model ? ['-c', `model=${JSON.stringify(s.model)}`] : [])];
+      const opts = ['--json', '--skip-git-repo-check', '-c', `sandbox_mode="${s.edit ? 'workspace-write' : 'read-only'}"`, '-c', 'approval_policy="never"', ...(s.model ? ['-c', `model=${JSON.stringify(s.model)}`] : []),
+        ...(s.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(s.effort)}`] : []), ...(s.fast ? ['-c', 'service_tier="priority"'] : [])];
       return s.session ? ['exec', 'resume', ...opts, s.session, s.prompt] : ['exec', ...opts, s.prompt];
     },
     read: (m, emit, turn) => {
@@ -175,6 +188,13 @@ async function codexModels(where: string, env: Env): Promise<Model[]> {
     for (const m of list) {
       if (!m || typeof m !== 'object' || m.visibility === 'hide' || m.hidden) continue;
       add(m.slug ?? m.id ?? m.model, m.display_name ?? m.name);
+      const got = found.find((f) => f.id === (m.slug ?? m.id ?? m.model));
+      if (got) {
+        const efforts = (Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : []).map((l: any) => l?.effort).filter((e: unknown) => typeof e === 'string');
+        if (efforts.length) { got.efforts = efforts; if (typeof m.default_reasoning_level === 'string') got.defaultEffort = m.default_reasoning_level; }
+        // The fast tier is listed as a service tier named "Fast" (id "priority").
+        if ((Array.isArray(m.service_tiers) ? m.service_tiers : []).some((t: any) => t?.id === 'priority' || /fast/i.test(t?.name ?? ''))) got.fast = true;
+      }
     }
   };
   try { take(await outputOf(where, ['debug', 'models'], env)); } catch { /* older Codex: no such command */ }
