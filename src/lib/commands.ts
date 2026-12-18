@@ -8,7 +8,7 @@ import { printNote } from './printNote';
 import { carried, carry } from './handoff';
 import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
-import { activePane, activeTab, focusedId, hiddenTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
+import { activePane, activeTab, duplicateSession, focusedId, hiddenTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
 import { getSession } from './termSession';
 import { movedAway } from './tearoff';
 import { getTheme, THEMES } from './themes';
@@ -365,7 +365,7 @@ function hideHint() {
 export const commands: Command[] = [
   // In the editor, ⌘T means "new note here"; in a terminal it means "new tab".
   { id: 'note.new', title: 'New note here', keys: ['cmd+t'], when: () => !!editor()?.active, run: () => newFileBeside(editor()!.active!) },
-  { id: 'note.newInRepo', title: 'New note in project', keys: ['cmd+n'], run: async () => {
+  { id: 'note.newInRepo', title: 'New note in project', keys: ['ctrl+cmd+n'], run: async () => {
     const res = await api.fs.newNote(projectRoot(), (S().settings.noteTemplate ?? '').trim());
     if (res.error) { S().showToast(`Could not create a note: ${res.error}`); return; }
     if (res.warning) S().showToast(`noteTemplate: ${res.warning}`, 7000);
@@ -526,6 +526,7 @@ export const commands: Command[] = [
   } },
   { id: 'window.reload', title: 'Reload window', keys: ['alt+cmd+r'], run: () => api.app.reloadWindow() },
   { id: 'window.devTools', title: 'Toggle Developer Tools', keys: ['alt+cmd+i'], run: () => api.app.toggleDevTools() },
+  { id: 'window.duplicate', title: 'Duplicate window', keys: ['cmd+n'], run: () => api.app.duplicateWindow(duplicateSession()) },
   { id: 'window.new', title: 'New window', keys: ['cmd+shift+n'], run: () => api.app.newWindow() },
 ];
 

@@ -111,6 +111,8 @@ const api = {
     reloadWindow: () => ipcRenderer.send('app:reloadWindow'),
     toggleDevTools: () => ipcRenderer.send('app:toggleDevTools'),
     newWindow: () => ipcRenderer.send('app:newWindow'),
+    /** Opens a copy of this window, starting from `session` (the layout, with ids of its own). */
+    duplicateWindow: (session: unknown) => ipcRenderer.send('app:duplicateWindow', session),
     /** A tab is being dragged outside the window: shows the outline of the window it would become there (null: it came back). */
     tearOver: (spec: unknown) => ipcRenderer.send('tear:over', spec),
     /** That tab was let go out there, and becomes that window (null: the drag was called off). */

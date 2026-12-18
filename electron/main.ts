@@ -726,6 +726,8 @@ async function searchProject(wc: WebContents, opts: { root: string; query: strin
 let quitting = false;
 /** The pages of windows opened beside another one: they start empty instead of reopening the last session. */
 const fresh = new Set<number>();
+/** Windows opened as a copy of another (⌘N): the layout their page starts from, handed over once on `state:load`. */
+const seeds = new Map<number, unknown>();
 const fadingOut = new WeakSet<BrowserWindow>();
 const animateWindows = () => !quitting && !systemPreferences.getAnimationSettings().prefersReducedMotion;
 function fadeWindow(win: BrowserWindow, to: number, ms: number, done?: () => void) {
@@ -741,15 +743,17 @@ function fadeWindow(win: BrowserWindow, to: number, ms: number, done?: () => voi
   step();
 }
 
-/** `from`: the window is for a tab taken out of another one. It opens there, and its page starts from that handoff. */
-function createWindow(from?: { bounds: Electron.Rectangle; handoff: Record<string, unknown>; shown?: () => void }) {
+/** `from`: the window is for a tab taken out of another one. It opens there, and its page starts from that handoff.
+ *  `at`: where a plain new window opens (a copy opens just below and right of the window it copies). */
+function createWindow(from?: { bounds: Electron.Rectangle; handoff: Record<string, unknown>; shown?: () => void }, at?: Electron.Rectangle) {
   const state = readJson<{ bounds?: Electron.Rectangle }>(STATE_FILE, {});
-  const first = !from && !BrowserWindow.getAllWindows().length;
+  const first = !from && !at && !BrowserWindow.getAllWindows().length;
+  const place = from?.bounds ?? at;
   const win = new BrowserWindow({
-    width: from?.bounds.width ?? state.bounds?.width ?? 1360,
-    height: from?.bounds.height ?? state.bounds?.height ?? 860,
-    x: from ? from.bounds.x : first ? state.bounds?.x : undefined,
-    y: from ? from.bounds.y : first ? state.bounds?.y : undefined,
+    width: place?.width ?? state.bounds?.width ?? 1360,
+    height: place?.height ?? state.bounds?.height ?? 860,
+    x: place ? place.x : first ? state.bounds?.x : undefined,
+    y: place ? place.y : first ? state.bounds?.y : undefined,
     minWidth: 240,
     minHeight: 72,
     titleBarStyle: 'hiddenInset',
@@ -796,6 +800,7 @@ function createWindow(from?: { bounds: Electron.Rectangle; handoff: Record<strin
     }
     unsaved.delete(wc.id);
     fresh.delete(wc.id);
+    seeds.delete(wc.id);
     dropGhost(wc.id);
     leaveHover(wc.id);
     handoffs.delete(wc.id);
@@ -828,6 +833,7 @@ function buildMenu() {
     ] },
     { label: 'File', submenu: [
       { label: 'New Note', click: send('note.newInRepo') },
+      { label: 'Duplicate Window', click: send('window.duplicate') },
       { label: 'New Window', click: () => createWindow() },
       { label: 'New Tab', click: send('tab.new') },
       { type: 'separator' },
@@ -1312,7 +1318,11 @@ function registerIpc() {
   ipcMain.handle('app:info', () => ({ home: os.homedir(), shell: USER_SHELL, platform: process.platform, settingsFile: SETTINGS_FILE, version: app.getVersion() }));
   ipcMain.handle('settings:load', () => readJson<Record<string, unknown>>(SETTINGS_FILE, {}));
   ipcMain.handle('settings:save', (_e, data) => { writeJson(SETTINGS_FILE, data); return true; });
-  ipcMain.handle('state:load', (e) => { const state = readJson<Record<string, unknown>>(STATE_FILE, {}); return fresh.has(e.sender.id) ? { ...state, session: null } : state; });
+  ipcMain.handle('state:load', (e) => {
+    const state = readJson<Record<string, unknown>>(STATE_FILE, {});
+    if (seeds.has(e.sender.id)) { const session = seeds.get(e.sender.id); seeds.delete(e.sender.id); return { ...state, session, duplicate: true }; }
+    return fresh.has(e.sender.id) ? { ...state, session: null } : state;
+  });
   ipcMain.handle('state:save', (_e, data) => { writeJson(STATE_FILE, { ...readJson<Record<string, unknown>>(STATE_FILE, {}), ...data }); return true; });
   ipcMain.on('app:zoom', (e, factor: number) => { e.sender.setZoomFactor(Math.min(2, Math.max(0.5, factor))); });
   ipcMain.on('app:openExternal', (_e, url: string) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); });
@@ -1320,6 +1330,14 @@ function registerIpc() {
   ipcMain.on('app:reloadWindow', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) void reloadWindow(w); });
   ipcMain.on('app:toggleDevTools', (e) => e.sender.toggleDevTools());
   ipcMain.on('app:newWindow', () => createWindow());
+  // A copy of the sender's window: the same tabs, splits, folders and files (the page sends its layout with new ids),
+  // a little below and right of it. Its shells are new ones.
+  ipcMain.on('app:duplicateWindow', (e, session: unknown) => {
+    if (!session || typeof session !== 'object') { createWindow(); return; }
+    const b = BrowserWindow.fromWebContents(e.sender)?.getBounds();
+    const win = createWindow(undefined, b && { x: b.x + 28, y: b.y + 28, width: b.width, height: b.height });
+    seeds.set(win.webContents.id, session);
+  });
   ipcMain.on('tear:over', (e, spec: TearSpec | null) => {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (win && spec) tearOver(win, spec); else { leaveHover(e.sender.id); dropGhost(e.sender.id); }

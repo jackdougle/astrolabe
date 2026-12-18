@@ -5,7 +5,7 @@ import path from 'node:path';
 export default async function ({ page, run, type, work }) {
   const notes = (dir = work) => fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
   const fileTabs = () => page.evaluate(() => Object.values(window.__store.getState().panes).flatMap((p) => p.kind === 'editor' ? p.files.map((f) => f.path.split('/').pop() + (p.active === f.path ? '*' : '')) : []));
-  const fresh = async () => { await page.keyboard.press('Meta+n'); await page.waitForTimeout(2500); };
+  const fresh = async () => { await page.keyboard.press('Control+Meta+n'); await page.waitForTimeout(2500); };
   const open = async (name) => { await page.click(`.treerow:has-text("${name}")`); await page.waitForTimeout(1200); };
   // a file made behind the app's back is opened through the store, as a link or the navigator would
   const openPath = async (file) => { await page.evaluate((f) => window.__store.getState().openFile(f, null, { keep: true }), file); await page.waitForTimeout(1200); };

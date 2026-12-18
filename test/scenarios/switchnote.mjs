@@ -7,7 +7,7 @@ export default async function ({ page, run, type, work, shot }) {
   console.log('title elements:', await page.evaluate(() => document.querySelectorAll('.rich-title').length), '| first rendered block:', await page.evaluate(() => document.querySelector('.rich')?.firstElementChild?.outerHTML.slice(0, 60)));
   console.log('after open:', await where());
   for (let i = 0; i < 3; i++) { await page.keyboard.press('Control+Backquote'); await page.waitForTimeout(400); console.log('⌃` →', await where()); }
-  await page.keyboard.press('Meta+n'); await page.waitForTimeout(2500);
+  await page.keyboard.press('Control+Meta+n'); await page.waitForTimeout(2500);
   const notes = fs.readdirSync(work).filter((f) => f.startsWith('Untitled'));
   console.log('new notes in project root:', notes, JSON.stringify(notes[0] && fs.readFileSync(`${work}/${notes[0]}`, 'utf8')));
   console.log('focus:', await where(), '| active file tab:', await page.evaluate(() => document.querySelector('.filetab.is-active .filetab-name, .filetab.active .filetab-name')?.textContent));

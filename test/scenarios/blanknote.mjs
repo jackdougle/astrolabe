@@ -4,7 +4,7 @@ export default async function ({ page, run, type, work }) {
   const notes = () => fs.readdirSync(work).filter((f) => f.endsWith('.md')).sort();
   const fileTabs = () => page.evaluate(() => [...document.querySelectorAll('.filetab')].map((f) => f.textContent));
   const treeHas = (name) => page.evaluate((n) => [...document.querySelectorAll('.treerow')].some((r) => r.textContent === n), name);
-  const fresh = async () => { await page.keyboard.press('Meta+n'); await page.waitForTimeout(2500); };
+  const fresh = async () => { await page.keyboard.press('Control+Meta+n'); await page.waitForTimeout(2500); };
   const close = async () => { await page.keyboard.press('Meta+w'); await page.waitForTimeout(900); };
   await run(`cd ${work} && git init -q`, 1200);
   await page.keyboard.press('Meta+b'); await page.waitForTimeout(500);

@@ -23,11 +23,11 @@ export default async function ({ page, work, shot, run, type }) {
   const want = `*made in ${path.basename(work)}*\n\n`;
 
   await open('main.py'); // a second file, so closing a note never closes the editor
-  await page.keyboard.press('Meta+n'); await page.waitForTimeout(2000);
+  await page.keyboard.press('Control+Meta+n'); await page.waitForTimeout(2000);
   console.log('1 ⌘N starts with the template:', fs.readFileSync(`${work}/Untitled.md`, 'utf8') === want, JSON.stringify(fs.readFileSync(`${work}/Untitled.md`, 'utf8')));
   await close();
   console.log('2 closed with nothing added → deleted:', !has('Untitled.md'));
-  await page.keyboard.press('Meta+n'); await page.waitForTimeout(2000);
+  await page.keyboard.press('Control+Meta+n'); await page.waitForTimeout(2000);
   await type('words under it'); await page.waitForTimeout(500);
   await page.keyboard.press('Meta+s'); await page.waitForTimeout(700);
   console.log('3 typing lands under the template:', JSON.stringify(fs.readFileSync(`${work}/Untitled.md`, 'utf8')));

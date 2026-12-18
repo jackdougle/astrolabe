@@ -349,7 +349,8 @@ export const useStore = create<State>((set, get) => ({
     const session = (state as any)?.session;
     const sidebar = { ...get().sidebar, ...((state as any)?.sidebar ?? {}) };
     if (sidebar.view !== 'search') sidebar.view = 'files';
-    if (settings.restoreSession && (session?.tabs?.length || session?.editors?.root)) {
+    // A copy of another window (⌘N) starts from that window's layout whether or not sessions are restored.
+    if ((settings.restoreSession || (state as any)?.duplicate) && (session?.tabs?.length || session?.editors?.root)) {
       const panes: Record<string, Pane> = {};
       for (const p of Object.values((session.panes ?? {}) as Record<string, any>)) {
         if (p.kind === 'terminal') panes[p.id] = { ...makeTerm(p.cwd), id: p.id, ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}) };
@@ -1282,13 +1283,43 @@ useStore.subscribe((s, prev) => {
   saveTimer = window.setTimeout(() => {
     const st = useStore.getState();
     if (!st.tabs.length && !st.editors.root) return;
-    const panes: Record<string, unknown> = {};
-    for (const p of Object.values(st.panes)) {
-      panes[p.id] = p.kind === 'terminal' ? { id: p.id, kind: p.kind, cwd: p.cwd, title: p.title } : { id: p.id, kind: p.kind, files: p.files, active: p.active };
-    }
-    api.state.save({ session: { tabs: st.tabs.filter((t) => !st.leaving[t.id]), activeTab: st.activeTab, panes, editors: st.editors, focus: st.focus, areas: st.areas, termCwd: st.termCwd }, sidebar: st.sidebar });
+    api.state.save({ session: sessionOf(st), sidebar: st.sidebar });
   }, 500);
 });
+
+/** The window's layout as the session file keeps it: tabs, splits, each terminal's folder, each editor's files. */
+function sessionOf(st: State) {
+  const panes: Record<string, unknown> = {};
+  for (const p of Object.values(st.panes)) {
+    panes[p.id] = p.kind === 'terminal' ? { id: p.id, kind: p.kind, cwd: p.cwd, title: p.title } : { id: p.id, kind: p.kind, files: p.files, active: p.active };
+  }
+  return { tabs: st.tabs.filter((t) => !st.leaving[t.id]), activeTab: st.activeTab, panes, editors: st.editors, focus: st.focus, areas: st.areas, termCwd: st.termCwd };
+}
+
+/** This window's layout for a copy of it (⌘N): hidden terminals left out, and every tab, pane and split given a new
+ *  id, so the copy's shells never share a name with this window's (a shared name would end this window's shell). */
+export function duplicateSession() {
+  const st = useStore.getState();
+  const tabs = st.tabs.filter((t) => !st.leaving[t.id]).flatMap((t) => {
+    const root = keepLeaves(t.root, (p) => !isHidden(st.panes[p]));
+    if (!root) return [];
+    const shown = leaves(root);
+    return [{ ...t, root, activePane: shown.includes(t.activePane) ? t.activePane : shown[0], finished: null }];
+  });
+  const base = sessionOf(st);
+  const used = new Set([...tabs.flatMap((t) => leaves(t.root)), ...(st.editors.root ? leaves(st.editors.root) : [])]);
+  const session = { ...base, tabs, activeTab: tabs.some((t) => t.id === st.activeTab) ? st.activeTab : tabs[0]?.id ?? '',
+    panes: Object.fromEntries(Object.entries(base.panes).filter(([id]) => used.has(id))) };
+  const ids = new Map<string, string>();
+  const fresh = (id: string, prefix: string) => { if (id !== EDITORS && !ids.has(id)) ids.set(id, uid(prefix)); };
+  const walk = (n: LayoutNode | null) => { if (!n) return; if (n.type === 'split') { fresh(n.id, 's'); walk(n.a); walk(n.b); } };
+  for (const t of tabs) { fresh(t.id, 'tab'); walk(t.root); }
+  walk(st.editors.root);
+  for (const id of used) fresh(id, st.panes[id]?.kind === 'editor' ? 'e' : 't');
+  // Ids are swapped wherever they stand as a whole JSON string (a value or a key); a folder path never equals one.
+  const text = JSON.stringify(session).replace(/"([^"\\]+)"/g, (m, s: string) => (ids.has(s) ? `"${ids.get(s)}"` : m));
+  return JSON.parse(text);
+}
 (window as any).__store = useStore; // for test/drive.mjs
 
 /** The scroll multiplier from settings, kept to a sane range. */

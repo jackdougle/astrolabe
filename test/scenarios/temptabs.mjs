@@ -32,7 +32,7 @@ export default async function ({ page, run, type, work, shot }) {
   // A file that is already open is only brought to the front.
   await open('two'); await say('open two again');
   // A new note stays, and does not take the temporary tab's place.
-  await page.keyboard.press('Meta+n'); await at(1500); await say('⌘N');
+  await page.keyboard.press('Control+Meta+n'); await at(1500); await say('⌘N');
   // To the side: a temporary tab in the new editor.
   await open('one', 'Meta+Enter'); await say('one, to the side');
   console.log('buffers held:', await page.evaluate(() => window.__monaco.editor.getModels().map((m) => m.uri.path.split('/').pop()).sort().join(' ')));

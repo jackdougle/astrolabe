@@ -62,7 +62,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘U, ⇧⌘U | Hide this terminal, bring the hidden ones back (again: hide them again) |
 | ⌘1–9, ⌥⌘1–9 | Go to a terminal tab, go to an open file |
 | ⌥⌘arrows, ⌃` | Move between panes, jump between the editors and the terminals |
-| ⌘N, ⇧⌘N | New note in this project, new window |
+| ⌘N, ⇧⌘N, ⌃⌘N | Copy of this window, new empty window, new note in this project |
 | ⌘O | Open a file by name. Notes only, last edited first. A dot in the search brings in other files |
 | ⌘L, ⇧⌘F, ⌘P | File navigator, search in project, command palette (⇧⌘P too). In a note, ⌘P prints it |
 | ⌘E, ⌘\ | Show or hide the editors, split the editor |
