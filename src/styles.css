@@ -555,7 +555,7 @@ html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--
 .hidden-mark.is-working { color: var(--neon); filter: drop-shadow(0 0 3px var(--neon)) drop-shadow(0 0 6px color-mix(in srgb, var(--neon) 60%, transparent)); animation: pulse 1.6s ease-in-out infinite; }
 .hidden-pop { display: flex; flex-direction: column; min-width: 200px; max-width: min(360px, 60vw); max-height: 50vh; overflow-y: auto; padding: 4px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 20px rgb(0 0 0 / 0.28); transform-origin: 100% 100%; animation: counts-in 0.2s var(--ease-out); }
 .hidden-head { padding: 4px 8px 5px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.04em; white-space: nowrap; }
-.hidden-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px; text-align: left; font: 11.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.hidden-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px; text-align: left; font: 500 11.5px var(--interface); color: var(--dim); white-space: nowrap; }
 .hidden-row:hover { background: var(--surface-hi); color: var(--text); }
 .hidden-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hidden-all { justify-content: space-between; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
@@ -816,7 +816,7 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .shortcut-slot button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
 .shortcut-slot button:hover { background: var(--surface-hi); }
 .shortcut-error { padding: 5px 9px; color: var(--err); }
-.palette-row.is-mono .palette-label { font: 12px var(--mono); }
+.palette-row.is-mono .palette-label { font: 500 12px var(--mono); }
 /* A long name gives way to its keys, never the other way round. */
 .palette-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .palette-label b { color: var(--accent); font-weight: 600; }
@@ -1294,7 +1294,7 @@ html.is-glass .rich pre { background: color-mix(in srgb, var(--bg-deep) 55%, tra
 /* ---------- Floating cards are glass, always (in or out of Liquid glass mode) ----------
    Hover cards, the update notice, toasts, pop-ups, find and ask boxes, the palette: a see-through fill that blurs
    what is behind it, a lit top edge and a soft shadow, like the agent panel's box. Their text is in the interface's
-   sans, at full contrast (placeholders and shortcut hints stay grey); footnote cards keep the notes' font and colour, since what they show is note text. */
+   sans (menus: the navigator's face), at full contrast (placeholders and shortcut hints stay grey); footnote cards keep the notes' font and colour, since what they show is note text. */
 :root { --float-fill: color-mix(in srgb, var(--surface) 60%, transparent); --float-edge: color-mix(in srgb, var(--text) 12%, transparent);
   --float-shine: color-mix(in srgb, #fff 10%, transparent); --float-drop: rgb(0 0 0 / 0.45); --float-hover: color-mix(in srgb, var(--text) 8%, transparent);
   --float-bg: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), var(--float-fill); }
@@ -1308,9 +1308,8 @@ html[data-theme="light"] { --float-fill: color-mix(in srgb, var(--surface) 66%, 
 /* The update notice is the interface speaking, so it takes the interface's face. */
 .update-notice { font-family: var(--interface); }
 :is(.palette, .hidden-pop) :is(.palette-row, .hidden-row) { color: var(--text); }
-/* The settings pages read in the navigator's face. A font row keeps its own face (set on the row). */
-.palette.is-settings-pane { font-family: var(--mono); }
-.palette.is-settings-pane :is(input, .palette-row) { font-family: var(--mono); font-weight: 500; }
+/* Menus read in the navigator's face. A font row keeps its own face (set on the row). */
+:is(.palette, .hidden-pop, .agent-menu) { font-family: var(--interface); font-weight: 500; }
 .palette { border-radius: 14px; background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 74%, transparent); }
 .tooltip, .tree-drag { border-radius: 8px; }
 .ask-box.is-typing { background: var(--float-bg); }
