@@ -1,3 +1,5 @@
+import { previewKind } from '../../electron/preview';
+
 // Which icon a file tab shows, by the file's extension. Code files get a mark for their language (the keys are
 // drawn in Icons.tsx as outline glyphs, so the tab's existing colour and dirty-pulse apply to them); Markdown,
 // plain text and anything without a telling extension keep the plain page icon, as notes always had.
@@ -22,6 +24,8 @@ export function fileIconName(path: string): string {
   const base = path.split('/').pop() ?? path;
   const dot = base.lastIndexOf('.');
   const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
-  if (PLAIN.has(ext)) return 'file';
+  const kind = previewKind(path);
+  if (kind === 'workbook' || kind === 'delimited') return 'grid';
+  if (PLAIN.has(ext) || kind) return 'file';
   return BY_EXT[ext] ?? 'code';
 }

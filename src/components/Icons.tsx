@@ -43,6 +43,7 @@ const P: Record<string, ReactNode> = {
   swap: <path d="M2.5 5.5h11M11 3l2.5 2.5L11 8M13.5 10.5h-11M5 8l-2.5 2.5L5 13" />,
   wrap: <path d="M2.5 4h11M2.5 8h8.5a2 2 0 0 1 0 4H8.5M10 10.5L8.5 12 10 13.5M2.5 12h3" />,
   // Lucide "book-open" and "code" (ISC licence), drawn on a 24 grid and scaled to this 16 box.
+  grid: <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6h12M2 9.75h12M6 6v7.5" /></>,
   book: <g transform="scale(0.6667)" strokeWidth="2"><path d="M12 5v16" /><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" /></g>,
   code: <g transform="scale(0.6667)" strokeWidth="2"><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></g>,
   // Lucide "settings" (ISC licence), drawn on a 24 grid and scaled to this 16 box.

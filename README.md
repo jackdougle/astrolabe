@@ -72,7 +72,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘R | AI sidebar. With text selected in a note, it comes along to ask about |
 | ⇧⌘B | Hide or show the top bar (the window's buttons go with it) |
 | ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom) |
-| ⇧⌘R | Markdown rendered or raw (lines always wrap; nothing scrolls sideways) |
+| ⇧⌘R | Rendered or raw view for Markdown, CSV and TSV |
 | ⌘F | Find in the note, file or terminal you're in: every match is marked and counted, Enter and ⇧Enter step through them, ⌘F again (or Esc) closes |
 | ⌘K, ⇧⌘C | Clear the terminal, copy the last block's output |
 | ⇧⌘A or `/file` | Attach files. Dropping or pasting them on a terminal does the same |
@@ -80,6 +80,14 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘K (or ⌥⌘Y), ⌥⌘N | Accept or reject every change an agent made to the open file |
 | ⌥⌘F | Add a footnote in a note |
 | ⌘-click | Open a file path or link from terminal output or a note |
+
+## Documents and spreadsheets
+
+PDFs and Word documents (.docx) open in a tab. PDFs use Chromium’s viewer. Word pages fit the pane, so line breaks can differ from Word’s.
+
+Excel (.xlsx, .xls, .xlsm, .xlsb), OpenDocument (.ods), CSV and TSV files open as grids. Pick a sheet at the bottom. Large sheets have controls there to move between groups of rows or columns. The grid shows saved values and never runs macros or recalculates formulas. ⇧⌘R switches a CSV or TSV between the grid and its editable text, including unsaved changes.
+
+Previews are read-only and limited to 128 MB. The usual 8 MB text limit applies to editing CSV and TSV files.
 
 ## Notes
 

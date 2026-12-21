@@ -1,3 +1,4 @@
+import { previewKind } from './preview';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, net, screen, session, shell, clipboard, systemPreferences, WebContents } from 'electron';
 import * as pty from 'node-pty';
 import { spawn, execFile, ChildProcess } from 'node:child_process';
@@ -765,6 +766,7 @@ function createWindow(from?: { bounds: Electron.Rectangle; handoff: Record<strin
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
+      plugins: true, // Chromium's PDF viewer, also used by the print window
       spellcheck: false,
     },
   });
@@ -1108,6 +1110,15 @@ function registerIpc() {
   ipcMain.on('pty:kill', (e, id: string) => { const s = own(e, id); if (s) { try { s.proc.kill(); } catch {} sessions.delete(id); } });
 
   ipcMain.handle('fs:readDir', (_e, dir: string) => readDir(dir).catch(() => []));
+  ipcMain.handle('fs:readPreview', async (_e, file: string) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !previewKind(file)) return { error: 'Unsupported preview.' };
+    try {
+      const st = await fsp.stat(file);
+      if (!st.isFile()) return { error: 'Only regular files can be previewed.' };
+      if (st.size > 128 * 1024 * 1024) return { error: 'This file exceeds the 128 MB preview limit.' };
+      return { bytes: await fsp.readFile(file) };
+    } catch (err: any) { return { error: err?.code === 'ENOENT' ? 'This file no longer exists.' : 'Could not read this file.' }; }
+  });
   ipcMain.handle('fs:readFile', async (_e, file: string) => {
     try {
       const st = await fsp.stat(file);

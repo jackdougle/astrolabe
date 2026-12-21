@@ -1,3 +1,4 @@
+import { previewKind } from '../../electron/preview';
 import { create } from 'zustand';
 import { api, appInfo, basename, tildify } from './api';
 import { carried, carry, hasCarried } from './handoff';
@@ -289,6 +290,7 @@ export function startDir(s: Settings = useStore.getState().settings) {
   return d.startsWith('~/') ? appInfo.home + d.slice(1) : d;
 }
 
+export const isDelimited = (p: string) => previewKind(p) === 'delimited';
 export const isMarkdown = (p: string) => /\.(md|markdown|mdx)$/i.test(p);
 
 export const useStore = create<State>((set, get) => ({
@@ -805,7 +807,7 @@ export const useStore = create<State>((set, get) => ({
   openFile(path, pos, opts) {
     const s = get();
     const reveal = pos ? { path, line: pos.line, col: pos.col ?? 1, n: Date.now(), end: pos.end } : null;
-    const rendered = opts?.rendered ?? (isMarkdown(path) && (!pos || !!pos.end));
+    const rendered = opts?.rendered ?? ((isMarkdown(path) || isDelimited(path)) && (!pos || !!pos.end));
     const blank = opts?.blank ?? pos?.blank;
     // A file opened to look at gets a temporary tab. One made here (a new note), the graph, and one asked to be kept, stay.
     const temp = s.settings.previewTabs && !opts?.keep && blank === undefined && !path.startsWith('graph:');

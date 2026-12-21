@@ -11,7 +11,7 @@ import { fileEntry, monoFont, refreshFiles, setMonacoTheme } from '../lib/monaco
 import { subscribe as onChanges, waiting } from '../lib/review';
 import { richHooks } from '../lib/richMarkdown';
 import { bus, focusPane, paneHandles } from '../lib/panes';
-import { EditorPane as EditorPaneState, EDITORS, fileKey, fileSplitSide, focusedId, hiddenTerms, isMarkdown, liveEditors, openFiles, Pane, scrollSpeed, showing, shownTerms, Tab, tabGroups, TermPane, termLabel, useStore } from '../lib/store';
+import { EditorPane as EditorPaneState, EDITORS, fileKey, fileSplitSide, focusedId, hiddenTerms, isDelimited, isMarkdown, liveEditors, openFiles, Pane, scrollSpeed, showing, shownTerms, Tab, tabGroups, TermPane, termLabel, useStore } from '../lib/store';
 import { allSessions, getSession } from '../lib/termSession';
 import { Landing, landing, onBlock, Over } from '../lib/movein';
 import { canTear, TEAR_EDGE, tearSpec, Torn } from '../lib/tearoff';
@@ -820,7 +820,7 @@ function ViewTools() {
   // With several editors, these act on the one used last.
   const editor = many ? panes[editors.active] : null;
   const file = editor?.kind === 'editor' && show !== 'terminal' ? editor.files.find((f) => f.path === editor.active) : null;
-  const note = file && isMarkdown(file.path) ? file : null;
+  const note = file && (isMarkdown(file.path) || isDelimited(file.path)) ? file : null;
   const both = many > 0 && terms > 0;
   const agentOpen = useChat((c) => c.open);
   const eds = `editor${many > 1 ? 's' : ''}`;
@@ -831,8 +831,8 @@ function ViewTools() {
   return (
     <div className="view-tools">
       {note && (
-        <div className="seg" role="group" aria-label="Markdown view">
-          <button className={note.rendered ? 'is-on' : ''} {...tip('Rendered', 'editor.toggleRendered')} onClick={() => setRendered(true)}><Icon name="book" size={14} /></button>
+        <div className="seg" role="group" aria-label={isDelimited(note.path) ? "Spreadsheet view" : "Markdown view"}>
+          <button className={note.rendered ? 'is-on' : ''} {...tip('Rendered', 'editor.toggleRendered')} onClick={() => setRendered(true)}><Icon name={isDelimited(note.path) ? 'grid' : 'book'} size={14} /></button>
           <button className={!note.rendered ? 'is-on' : ''} {...tip('Raw', 'editor.toggleRendered')} onClick={() => setRendered(false)}><Icon name="code" size={14} /></button>
         </div>
       )}

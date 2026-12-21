@@ -62,12 +62,27 @@ const saving = new Set<string>();
 const isDirty = (entry: FileEntry) => entry.model.getAlternativeVersionId() !== entry.savedVersion;
 
 // The main process watches every open file and says when one changes on disk.
+const previews = new Map<string, Set<() => void>>();
+export function watchPreview(path: string, reload: () => void) {
+  const callbacks = previews.get(path) ?? new Set();
+  previews.set(path, callbacks);
+  callbacks.add(reload);
+  syncWatch();
+  return () => {
+    callbacks.delete(reload);
+    if (!callbacks.size) previews.delete(path);
+    syncWatch();
+  };
+}
 let watchTimer = 0;
 function syncWatch() {
   window.clearTimeout(watchTimer);
-  watchTimer = window.setTimeout(() => api.fs.watch([...files.keys()]), 0);
+  watchTimer = window.setTimeout(() => api.fs.watch([...files.keys(), ...previews.keys()]), 0);
 }
-api.fs.onFileChanged((path) => { void refreshFile(path); });
+api.fs.onFileChanged((path) => {
+  void refreshFile(path);
+  previews.get(path)?.forEach((reload) => reload());
+});
 const loading = new Map<string, Promise<FileEntry | { error: string }>>();
 
 // A window reloading in place keeps unsaved typing and the commands run this session (see handoff.ts).

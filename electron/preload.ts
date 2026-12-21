@@ -48,6 +48,7 @@ const api = {
   },
   fs: {
     readDir: (dir: string) => ipcRenderer.invoke('fs:readDir', dir),
+    readPreview: (file: string) => ipcRenderer.invoke('fs:readPreview', file) as Promise<{ bytes: Uint8Array<ArrayBuffer> } | { error: string }>,
     readFile: (file: string) => ipcRenderer.invoke('fs:readFile', file),
     writeFile: (file: string, text: string) => ipcRenderer.invoke('fs:writeFile', file, text),
     stat: (file: string) => ipcRenderer.invoke('fs:stat', file),

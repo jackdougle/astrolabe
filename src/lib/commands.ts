@@ -1,3 +1,4 @@
+import { previewKind } from '../../electron/preview';
 import * as monaco from 'monaco-editor';
 import { cycleModel, cycleProvider, newChat as newAgentChat, setOpen as setAgentOpen, useChat } from './agent';
 import { api, appInfo, basename, dirname, joinPath } from './api';
@@ -8,7 +9,7 @@ import { printNote } from './printNote';
 import { carried, carry } from './handoff';
 import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
-import { activePane, activeTab, focusedId, hiddenTerms, shownTerms, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
+import { activePane, activeTab, focusedId, hiddenTerms, shownTerms, isDelimited, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
 import { getSession } from './termSession';
 import { movedAway } from './tearoff';
 import { getTheme, THEMES } from './themes';
@@ -250,7 +251,8 @@ export async function dropEntries(paths: string[], paneId: string, at?: { x: num
   const texts: string[] = [];
   const whole: string[] = [];
   for (const path of paths) {
-    const res = isImage(path) ? null : await api.fs.readFile(path);
+    const kind = previewKind(path);
+    const res = isImage(path) || (kind && kind !== 'delimited') ? null : await api.fs.readFile(path);
     if (res?.text != null) texts.push(res.text.replace(/\r?\n$/, '')); else whole.push(path);
   }
   const text = (whole.length ? `${whole.map(shellEscape).join(' ')} ` : '') + texts.join('\n');
@@ -543,7 +545,7 @@ export const commands: Command[] = [
   { id: 'review.toggle', title: 'Review changes on/off', run: () => { S().updateSettings({ reviewChanges: !S().settings.reviewChanges }); S().showToast(S().settings.reviewChanges ? 'Outside changes are marked for you to keep or undo' : 'Outside changes just appear'); } },
   { id: 'editor.save', title: 'Save file', keys: ['cmd+s'], when: () => !!editor()?.active, run: async () => { const e = editor()!; if (await saveFile(e.active!)) S().showToast('Saved'); } },
   { id: 'editor.toggleCaret', title: 'Smooth caret on/off', run: () => { S().updateSettings({ smoothCaret: !S().settings.smoothCaret }); S().showToast(S().settings.smoothCaret ? 'Smooth caret on' : 'Smooth caret off'); } },
-  { id: 'editor.toggleRendered', title: 'Rendered/raw', keys: ['cmd+shift+r', 'cmd+shift+v'], keyWhen: { 'shift+cmd+v': () => !richSelected() }, when: () => !!editor()?.active && isMarkdown(editor()!.active!), run: () => { const e = editor()!; S().toggleRendered(e.id, e.active!); refocus(); } },
+  { id: 'editor.toggleRendered', title: 'Rendered/raw', keys: ['cmd+shift+r', 'cmd+shift+v'], keyWhen: { 'shift+cmd+v': () => !richSelected() }, when: () => !!editor()?.active && (isMarkdown(editor()!.active!) || isDelimited(editor()!.active!)), run: () => { const e = editor()!; S().toggleRendered(e.id, e.active!); refocus(); } },
   // No key of its own: the notice at the top of the window (UpdateNotice in App.tsx) offers it whenever the source folder has changed.
   { id: 'app.update', title: 'Update Astrolabe', run: () => { void updateApp(); } },
   { id: 'view.zoomIn', title: 'Zoom in', keys: ['cmd+='], run: () => zoom(0.1) },

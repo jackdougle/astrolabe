@@ -19,6 +19,8 @@ import { mountRich, RichHandle } from '../lib/richMarkdown';
 import { EditorPane as EditorPaneState, focusedId, isMarkdown, projectRoot, scrollSpeed, useStore } from '../lib/store';
 import { AskBox } from './AskBox';
 import { FindBar } from './FindBar';
+import { previewKind } from '../../electron/preview';
+import { DocumentPreview } from './DocumentPreview';
 import { GraphView } from './GraphView';
 import { Icon } from './Icons';
 
@@ -222,10 +224,13 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
   // The graph of notes, and an editor with no file in it, are not text: the keyboard goes to their own box.
   const graph = isGraph(pane.active) ? pane.active : null;
   const image = file && isImage(file.path) ? file.path : null;
+  const kind = file && previewKind(file.path);
+  const preview = kind === 'delimited' && !file?.rendered ? null : kind;
+  const text = file && !graph && !image && !preview && !error;
   const other = useRef(false);
-  other.current = !!graph || !!image || !pane.active;
+  other.current = !!graph || !!image || !!preview || !pane.active;
   const focusNow = () => {
-    if (other.current) { hostRef.current?.parentElement?.querySelector<HTMLElement>('.graph-find, .editor-empty input, .image-preview')?.focus(); return; }
+    if (other.current) { hostRef.current?.parentElement?.querySelector<HTMLElement>('.graph-find, .editor-empty input, .image-preview, .document-preview')?.focus(); return; }
     if (renderedRef.current && document.activeElement?.classList.contains('rich-title') && richRef.current?.parentElement?.contains(document.activeElement)) return; // the title is being edited
     if (renderedRef.current && richHandle.current) richHandle.current.focus(); else editorRef.current?.focus();
   };
@@ -326,7 +331,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !pane.active) return;
-    if (isGraph(pane.active) || isImage(pane.active)) {
+    if (isGraph(pane.active) || isImage(pane.active) || preview) {
       if (shownPath.current) viewStates.current.set(shownPath.current, editor.saveViewState());
       editor.setModel(null); shownPath.current = null; setError(null);
       if (isFocusedPane()) requestAnimationFrame(focusNow);
@@ -347,7 +352,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       if (isFocusedPane() && !renderedRef.current) editor.focus();
     });
     return () => { cancelled = true; };
-  }, [pane.active]);
+  }, [pane.active, preview]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -412,25 +417,26 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
       <div className="editor-body" tabIndex={-1}
         onWheel={(e) => { const ed = editorRef.current; if (e.target === e.currentTarget && ed && !rendered) ed.setScrollTop(ed.getScrollTop() + e.deltaY * scrollSpeed(settings)); }}
         onMouseDown={(e) => { if (e.target === e.currentTarget && !rendered && !error) { e.preventDefault(); editorRef.current?.focus(); } }}>
-        <div className={`editor-host${file && isMarkdown(file.path) ? ' is-note' : ''}`} ref={hostRef} style={{ display: rendered || error || graph || image || !file ? 'none' : undefined }} />
+        <div className={`editor-host${file && isMarkdown(file.path) ? ' is-note' : ''}`} ref={hostRef} style={{ display: rendered || !text ? 'none' : undefined }} />
         <div className="markdown" style={{ display: rendered && !error ? undefined : 'none' }}
           onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); richHandle.current?.focus(); } }}>
           {file && rendered && settings.noteTitle && <NoteTitle path={file.path} toNote={() => richHandle.current?.focus()} note={richRef} alone={!richNote} />}
           {richNote && <div className="rich-note">{richNote}</div>}
           <div ref={richRef} />
         </div>
+        {preview && file && <DocumentPreview key={file.path} path={file.path} kind={preview} />}
         {image && <ImagePreview key={image} path={image} />}
         {graph && <GraphView root={graphRoot(graph)} />}
         {!file && <EmptyEditor />}
         {error && <div className="editor-error"><p>{error}</p><button onClick={() => closeFileTab(pane.id, pane.active!)}>Close this tab</button></div>}
       </div>
-      {finding && file && !graph && !image && !error && <FindBar placeholder={isMarkdown(file.path) ? 'Find in note' : 'Find in file'} memory={findWords}
+      {finding && text && <FindBar placeholder={isMarkdown(file.path) ? 'Find in note' : 'Find in file'} memory={findWords}
         target={rendered ? `note:${richUp}` : 'text'} make={rendered ? (richHandle.current ? (report) => richHandle.current!.finder(report) : null) : (report) => monacoFinder(editorRef.current!, report)}
         onClose={() => { setFinding(false); focusNow(); }} />}
-      {file && !graph && !image && !error && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
-      {file && !graph && !image && !error && <AskBox editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} path={file.path} active={active}
+      {text && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
+      {text && <AskBox editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} path={file.path} active={active}
         toNote={() => { if (renderedRef.current && richHandle.current) richHandle.current.focus(); else editorRef.current?.focus(); }} />}
-      {file && !graph && !image && !error && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
+      {text && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
     </div>
   );
 }
