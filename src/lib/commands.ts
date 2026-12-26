@@ -1,6 +1,7 @@
 import { previewKind } from '../../electron/preview';
 import * as monaco from 'monaco-editor';
 import { cycleModel, cycleProvider, newChat as newAgentChat, setOpen as setAgentOpen, useChat } from './agent';
+import { acceptsImagePaste } from './agentImages';
 import { api, appInfo, basename, dirname, joinPath } from './api';
 import { GRAPH, graphRoot, isGraph } from './graph';
 import { leaves } from './layout';
@@ -9,7 +10,7 @@ import { printNote } from './printNote';
 import { carried, carry } from './handoff';
 import { canTakeBack, takeBack, waiting } from './review';
 import { bus, focusPane } from './panes';
-import { activePane, activeTab, focusedId, hiddenTerms, shownTerms, isDelimited, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, useStore } from './store';
+import { activePane, activeTab, focusedId, hiddenTerms, shownTerms, isDelimited, isMarkdown, linkStep, liveEditors, openFiles, projectRoot, showing, tabGroups, TermPane, useStore } from './store';
 import { getSession } from './termSession';
 import { movedAway } from './tearoff';
 import { getTheme, THEMES } from './themes';
@@ -178,15 +179,27 @@ export async function uploadNoteImages(file: string) {
   }
   S().showToast(failure ? `${urls.size} uploaded. Failed: ${failure}` : `${urls.size} ${urls.size === 1 ? 'picture' : 'pictures'} uploaded`, failure ? 8000 : undefined);
 }
+/** An agent recognizes one image per bracketed paste. Joining several paths or mixing in
+ *  the text of another file turns the whole paste into ordinary prompt text. */
+function insertFiles(pane: TermPane, paths: string[], contents = '') {
+  const session = getSession(pane.id);
+  if (acceptsImagePaste(pane)) {
+    for (const path of paths.filter(isImage)) session?.paste(shellEscape(path));
+    paths = paths.filter((path) => !isImage(path));
+  }
+  const text = (paths.length ? paths.map(shellEscape).join(' ') + ' ' : '') + contents;
+  if (!text) return;
+  if (pane.integrated && pane.atPrompt) bus.emit('input.insert', { pane: pane.id, text });
+  else session?.paste(text);
+}
+
 /** Puts file paths wherever the user is working: the command line, the running program, or the open note
  *  (at the point `at` in the window when they were dropped there, else at the caret). */
 export function attachPaths(paths: string[], paneId?: string, at?: { x: number; y: number }) {
   const pane = paneId ? S().panes[paneId] : activePane();
   if (!paths.length || !pane) return;
   if (pane.kind === 'terminal') {
-    const text = paths.map(shellEscape).join(' ') + ' ';
-    if (pane.integrated && pane.atPrompt) bus.emit('input.insert', { pane: pane.id, text });
-    else getSession(pane.id)?.paste(text);
+    insertFiles(pane, paths);
   } else if (pane.active) {
     bus.emit('editor.attach', { pane: pane.id, paths, at });
   }
@@ -255,11 +268,7 @@ export async function dropEntries(paths: string[], paneId: string, at?: { x: num
     const res = isImage(path) || (kind && kind !== 'delimited') ? null : await api.fs.readFile(path);
     if (res?.text != null) texts.push(res.text.replace(/\r?\n$/, '')); else whole.push(path);
   }
-  const text = (whole.length ? `${whole.map(shellEscape).join(' ')} ` : '') + texts.join('\n');
-  if (text) {
-    if (pane.integrated && pane.atPrompt) bus.emit('input.insert', { pane: pane.id, text });
-    else getSession(pane.id)?.paste(text);
-  }
+  insertFiles(pane, whole, texts.join('\n'));
   S().focusPane(paneId);
   focusPane(paneId);
 }
@@ -486,11 +495,10 @@ export const commands: Command[] = [
   // ⌘B is the navigator everywhere, a rendered note included (bold there is ** typed, or * twice over a selection).
   // ⌘L everywhere. ⌘B too, except in a rendered note, where it makes the text bold (Milkdown's own key).
   { id: 'sidebar.toggle', title: 'Toggle navigator', keys: ['cmd+l', 'cmd+b'], keyWhen: { 'cmd+b': () => !inRendered() }, run: () => { const open = !S().sidebar.visible; S().setSidebar({ visible: open, view: 'files' }); if (!open) refocus(); } },
-  // The AI sidebar on the right (agent.ts). Opening it with text selected in a note brings that passage along.
+  // The AI sidebar on the right (agent.ts). Open, it closes, wherever the keyboard is. Opening it with text selected in a
+  // note brings that passage along.
   { id: 'agent.toggle', title: 'Toggle AI sidebar', keys: ['cmd+r', 'ctrl+cmd+i'], run: () => {
-    const chat = agentChat();
-    const inPanel = !!(document.activeElement as HTMLElement | null)?.closest?.('.agent-panel');
-    if (chat.open && inPanel) { setAgentOpen(false); refocus(); return; }
+    if (agentChat().open) { setAgentOpen(false); refocus(); return; }
     window.dispatchEvent(new Event('agent:grab'));
     setAgentOpen(true);
     window.setTimeout(() => window.dispatchEvent(new Event('agent:focus')), 0);
@@ -575,7 +583,8 @@ export function runCommand(id: string) {
 const CODE_KEYS: Record<string, string> = {
   BracketLeft: '[', BracketRight: ']', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', Semicolon: ';', Quote: "'",
 };
-export function keyOf(e: KeyboardEvent) {
+type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
+export function keyOf(e: KeyPress) {
   let key = e.key.toLowerCase();
   if (e.code.startsWith('Key')) key = e.code.slice(3).toLowerCase();
   else if (e.code.startsWith('Digit')) key = e.code.slice(5);
@@ -618,6 +627,11 @@ export function setCommandKeys(id: string, keys?: string[]) {
   S().updateSettings({ keybindings });
 }
 
+/** The side bar a key opens or closes, if it is one's key. These work in the palette, a script's box and a previewed PDF too. */
+export const barKey = (e: KeyPress) => ['sidebar.toggle', 'agent.toggle'].find((id) => commandKeys(commands.find((c) => c.id === id)!).includes(keyOf(e)));
+/** Held down, these act once: each repeat would undo the last. */
+const ONCE = ['view.light', 'sidebar.toggle', 'agent.toggle'];
+
 /** Returns true when a shortcut was handled, so the key never reaches the terminal or editor. */
 const TEXT_KEYS = /^(shift\+)?(cmd\+)?(arrow(up|down|left|right)|[azxcvk]|backspace|delete|enter)$/;
 export function handleShortcut(e: KeyboardEvent, only?: string) {
@@ -634,7 +648,7 @@ export function handleShortcut(e: KeyboardEvent, only?: string) {
     if ((c.when && !c.when()) || (c.keyWhen?.[k] && !c.keyWhen[k]())) continue;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.repeat || c.id !== 'view.light') c.run();
+    if (!e.repeat || !ONCE.includes(c.id)) c.run();
     return true;
   }
   return false;

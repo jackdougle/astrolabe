@@ -16,7 +16,7 @@ import { nextLabel } from '../lib/richFootnotes';
 import { drawWires, rgb } from '../lib/titleWires';
 import { localImageAddress } from '../lib/richImages';
 import { mountRich, RichHandle } from '../lib/richMarkdown';
-import { EditorPane as EditorPaneState, focusedId, isMarkdown, projectRoot, scrollSpeed, useStore } from '../lib/store';
+import { codeWeight, EditorPane as EditorPaneState, focusedId, isMarkdown, projectRoot, scrollSpeed, useStore } from '../lib/store';
 import { AskBox } from './AskBox';
 import { FindBar } from './FindBar';
 import { previewKind } from '../../electron/preview';
@@ -238,7 +238,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
   useEffect(() => {
     const s = useStore.getState().settings;
     const editor = monaco.editor.create(hostRef.current!, {
-      model: null, theme: 'astrolabe', fontFamily: monoFont(), fontSize: s.fontSize, lineHeight: 1.55,
+      model: null, theme: 'astrolabe', fontFamily: monoFont(), fontSize: s.fontSize, fontWeight: codeWeight(s), lineHeight: 1.55,
       // Lines always wrap: nothing in the app scrolls sideways.
       wordWrap: 'on', wrappingIndent: 'same', scrollBeyondLastColumn: 0,
       cursorSmoothCaretAnimation: s.smoothCaret ? 'on' : 'off', cursorBlinking: 'smooth', cursorWidth: 2,
@@ -377,10 +377,10 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
   useEffect(() => {
     editorRef.current?.updateOptions({
       cursorSmoothCaretAnimation: settings.smoothCaret ? 'on' : 'off',
-      fontSize: settings.fontSize, fontFamily: monoFont(),
+      fontSize: settings.fontSize, fontFamily: monoFont(), fontWeight: codeWeight(settings),
       mouseWheelScrollSensitivity: scrollSpeed(settings), fastScrollSensitivity: scrollSpeed(settings) * 4,
     });
-  }, [settings.smoothCaret, settings.fontSize, settings.fontFamily, settings.scrollSpeed]);
+  }, [settings.theme, settings.smoothCaret, settings.fontSize, settings.fontFamily, settings.scrollSpeed]);
 
   // The rendered view is a second editor over the same text: edits made there are written back to the file's buffer.
   useEffect(() => {

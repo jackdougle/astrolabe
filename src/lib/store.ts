@@ -109,6 +109,8 @@ export interface Settings {
   /** A command run each time a file's last tab is closed, with the file's path as its last argument. The last line it
    *  prints, if any, is shown as a message. Empty (the default) runs nothing. */
   onFileClose: string;
+  /** A folder of Raycast-style script commands, each made a command with keys (src/lib/scripts.ts). */
+  scriptsFolder: string;
   /** 'shell' keeps your own prompt (Powerlevel10k and friends); 'astrolabe' draws the built-in one. */
   prompt: 'shell' | 'astrolabe';
   /** How solid the window background is, from 0 (clear) to 1 (opaque). */
@@ -131,7 +133,7 @@ export interface Settings {
 }
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'meridian', themeBefore: '', accentColor: '#7A8FA8', keybindings: {}, zoom: 1, fontSize: 12.5, notesSize: 1, headingSize: null, sidebarSize: 12.67, fontWeight: 600, outputWeight: 500, fontFamily: '', notesFont: '', headingFont: '', agentFont: '',
-  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, evenSplits: true, starfield: true, glass: false, autoUpdate: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '',
+  wordWrap: true, smoothCaret: true, spellcheck: true, restoreSession: true, previewTabs: true, reviewChanges: true, printInTheme: false, evenSplits: true, starfield: true, glass: false, autoUpdate: true, topBar: true, noteTitle: true, titleWires: true, startDirectory: '', imageUpload: '', noteTemplate: '', onFileClose: '', scriptsFolder: '',
   prompt: 'shell', opacityFocused: 0.95, opacityUnfocused: 0.89,
   chromeOpacityFocused: 1, chromeOpacityUnfocused: 0.94, scrollSpeed: 2.5, editorSide: 'right',
 };
@@ -243,6 +245,17 @@ interface State {
   showToast(text: string, ms?: number, top?: boolean): void;
 }
 
+/** Writes a change of settings into the settings file as it is on disk now, not the window's whole copy, so a change
+ *  made to the file from outside (by hand, by an agent, by another window) is kept rather than written over. Saves go
+ *  one after another, each reading what the last one wrote. With no readable file, the window's own copy is written. */
+let settingsQueue: Promise<unknown> = Promise.resolve();
+function saveSettings(patch: Partial<Settings>, whole: Settings) {
+  settingsQueue = settingsQueue.then(async () => {
+    const disk = (await api.settings.load().catch(() => null)) as Record<string, unknown> | null;
+    await api.settings.save(disk && Object.keys(disk).length ? { ...disk, ...patch } : whole);
+  }).catch(() => {});
+}
+
 /** The terminals ⇧⌘U last brought back, and when each had been hidden: pressed again, it hides them again. */
 let broughtBack: { id: string; at: number }[] = [];
 
@@ -282,6 +295,9 @@ const baseOutputWeight = (s: Settings) => Math.min(600, Math.max(400, Math.round
 export const outputWeight = (s: Settings) => String(baseOutputWeight(s) + lightBoost(s));
 /** The weight chosen in the settings, without the light-theme boost (what the palette shows). */
 export const chosenOutputWeight = (s: Settings) => baseOutputWeight(s);
+
+/** Code and raw notes in the editor: regular, and medium on a light theme (styles.css's --heavier does the same for the rest). */
+export const codeWeight = (s: Settings) => (getTheme(s.theme).dark ? '400' : '500');
 
 /** The folder new terminal tabs open in. */
 export function startDir(s: Settings = useStore.getState().settings) {
@@ -944,7 +960,7 @@ export const useStore = create<State>((set, get) => ({
     set({ settings });
     if (patch.theme || patch.accentColor) applyTheme(getTheme(settings.theme), settings.accentColor);
     if (patch.zoom) api.app.zoom(settings.zoom);
-    api.settings.save(settings);
+    saveSettings(patch, settings);
   },
 
   showToast(text, ms, top) { set({ toast: { text, n: Date.now(), ms, top } }); },

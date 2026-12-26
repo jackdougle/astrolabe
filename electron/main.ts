@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installZshIntegration, shellEnv, stripSessionMarkers } from './shell';
-import { checkProvider, isProvider, startTurn, stopTurn, stopTurnsOf } from './agents';
+import { answerAsk, checkProvider, isProvider, setTurnMode, startTurn, stopTurn, stopTurnsOf } from './agents';
 
 // Before anything is spawned: never carry a launching agent session's markers into this app's children.
 stripSessionMarkers(process.env);
@@ -808,6 +808,12 @@ function createWindow(from?: { bounds: Electron.Rectangle; handoff: Record<strin
   });
   win.on('enter-full-screen', () => wc.send('win:fullscreen', true));
   win.on('leave-full-screen', () => wc.send('win:fullscreen', false));
+  // A previewed PDF or Word file is a frame of its own, and the page never sees the keys pressed in it. Those with ⌘ are
+  // told to the page, for the side bars' (App.tsx).
+  wc.on('before-input-event', (_e, i) => {
+    if (i.type !== 'keyDown' || !i.meta || i.isAutoRepeat || !wc.focusedFrame?.parent) return;
+    wc.send('frame:key', { key: i.key, code: i.code, ctrlKey: i.control, altKey: i.alt, shiftKey: i.shift, metaKey: i.meta });
+  });
   wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   // The window only ever shows the app's own page. Anything else it is sent to (a link, a dropped file, a file
   // served through `__file`) would otherwise load with the preload script, and so with the app's reach.
@@ -1075,14 +1081,28 @@ function registerIpc() {
   ipcMain.handle('agent:send', async (e, turnId: unknown, spec: any) => {
     if (typeof turnId !== 'string' || !/^[\w-]{1,64}$/.test(turnId) || !spec || !isProvider(spec.provider) || typeof spec.prompt !== 'string' || !spec.prompt.trim() || spec.prompt.length > 500_000) return false;
     if (spec.session != null && (typeof spec.session !== 'string' || !/^[\w.:-]{1,128}$/.test(spec.session))) return false;
+    // Sidebar pictures are copies made by fs:savePasted, never arbitrary file reads on behalf of the renderer.
+    const images = spec.images ?? [];
+    if (!Array.isArray(images)) return false;
+    if (images.length && spec.provider !== 'claude' && spec.provider !== 'codex') return false;
+    const pasted = path.join(CONFIG_DIR, 'pasted');
+    for (const file of images) {
+      if (typeof file !== 'string' || path.dirname(file) !== pasted || !/\.(png|jpeg|webp|gif)$/.test(file)) return false;
+      if (!(await fsp.lstat(file).then((st) => st.isFile(), () => false))) return false;
+    }
     let cwd = typeof spec.cwd === 'string' ? expandHome(spec.cwd) : os.homedir();
     try { if (!fs.statSync(cwd).isDirectory()) cwd = os.homedir(); } catch { cwd = os.homedir(); }
     await userPathReady;
     if (!watchedForTurns.has(e.sender)) { watchedForTurns.add(e.sender); e.sender.once('destroyed', () => stopTurnsOf(e.sender)); }
-    startTurn(e.sender, turnId, { provider: spec.provider, prompt: spec.prompt, cwd, session: spec.session || undefined, edit: !!spec.edit, model: typeof spec.model === 'string' && /^[\w.:\-/]+$/.test(spec.model) ? spec.model : undefined,
-      effort: typeof spec.effort === 'string' && /^(none|minimal|low|medium|high|xhigh|max)$/.test(spec.effort) ? spec.effort : undefined, fast: typeof spec.fast === 'boolean' ? spec.fast : undefined }, agentEnv);
+    startTurn(e.sender, turnId, { provider: spec.provider, prompt: spec.prompt, images, cwd, session: spec.session || undefined, edit: !!spec.edit, model: typeof spec.model === 'string' && /^[\w.:\-/]+$/.test(spec.model) ? spec.model : undefined,
+      effort: typeof spec.effort === 'string' && /^(none|minimal|low|medium|high|xhigh|max)$/.test(spec.effort) ? spec.effort : undefined, fast: typeof spec.fast === 'boolean' ? spec.fast : undefined,
+      allowed: Array.isArray(spec.allowed) ? spec.allowed.filter((r: unknown) => typeof r === 'string' && r.length <= 20_000).slice(0, 500) : [], all: spec.provider === 'claude' && spec.all === true }, agentEnv);
     return true;
   });
+  ipcMain.on('agent:answer', (e, turnId: unknown, askId: unknown, answer: unknown) => {
+    if (typeof turnId === 'string' && typeof askId === 'string' && (answer === 'once' || answer === 'chat' || answer === 'no')) answerAsk(e.sender, turnId, askId, answer);
+  });
+  ipcMain.on('agent:mode', (e, turnId: unknown, mode: any) => { if (typeof turnId === 'string') setTurnMode(e.sender, turnId, { edit: mode?.edit === true, all: mode?.all === true }); });
   ipcMain.on('agent:stop', (_e, turnId: unknown) => { if (typeof turnId === 'string') stopTurn(turnId); });
   ipcMain.on('editor:activeFile', (event, file: unknown) => {
     if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file))) return;

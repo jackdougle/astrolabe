@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, basename } from '../lib/api';
-import { bindingConflict, commandKeys, commands, defaultBindingConflict, formatKeys, handleShortcut, hotkeys, keyOf, setCommandKeys, shortcutLabel } from '../lib/commands';
+import { barKey, bindingConflict, commandKeys, commands, defaultBindingConflict, formatKeys, handleShortcut, hotkeys, keyOf, runCommand, setCommandKeys, shortcutLabel } from '../lib/commands';
 import { applyAgentFont, applyHeadingFont, applyNotesFont, BUNDLED, faceOf, FontInfo, googleFonts, loadGoogleFont, noteRecentFont, recentFonts, SYSTEM, UI_SANS } from '../lib/fonts';
 import { fuzzyFilter } from '../lib/fuzzy';
 import { history, MONO, setMonacoTheme } from '../lib/monaco';
@@ -338,6 +338,13 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); setIndex((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); rows[index]?.run(e.metaKey); }
   };
+  // ⌘L and ⌘R open or close their side bar from here too, and the palette goes. A key being recorded never gets this far.
+  const onBarKey = (e: React.KeyboardEvent) => {
+    const bar = barKey(e.nativeEvent);
+    if (!bar) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) { close(); runCommand(bar); }
+  };
   const capture = (i: number) => { setRecording(i); setBindingError(''); inputRef.current?.focus(); };
   const renderRow = (r: Row, i: number) => {
     const t = r.theme;
@@ -372,7 +379,7 @@ function PaletteBody({ initial }: { initial: PaletteMode }) {
     : 'Nothing matches.';
 
   return (
-    <div className="palette-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="palette-scrim" onKeyDown={onBarKey} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="palette" role="dialog" aria-label="Palette">
         <input ref={inputRef} aria-label={binding ? 'Record a shortcut' : 'Search palette'} readOnly={!!binding} value={binding ? recording === undefined ? binding.title : 'Press a new shortcut • Esc to cancel' : query}
           placeholder={PLACEHOLDER[mode]} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} />

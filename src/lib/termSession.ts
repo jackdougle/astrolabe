@@ -173,7 +173,7 @@ export class TermSession {
           else useStore.getState().showToast(`Hold ⌘ and click to open the ${fileTarget(uri, '/') ? 'file' : 'link'}`);
         },
         // The terminal underlines the piece under the pointer. The link's pieces on other rows are underlined with it.
-        hover: (_ev, _uri, range) => this.underline(this.oscPieces(range.start.x - 1, range.start.y - 1)),
+        hover: (_ev, _uri, range) => this.hoverOsc(range.start.x - 1, range.start.y - 1, range.end.x),
         leave: () => this.underline([]),
       },
     });
@@ -203,8 +203,26 @@ export class TermSession {
       const link = id && core._oscLinkService.getLinkData(id);
       if (link && !link.id) input.setHyperlink(';');
     });
-    this.term.onScroll(() => { this.underline([]); this.schedule(); });
-    this.term.onRender(() => this.schedule());
+    this.term.onScroll(() => {
+      // xterm rechecks a hovered link on repaint only if its row is still in the rendered
+      // range. Scrolling it below the viewport otherwise leaves the GPU underline in place.
+      const linkifier = (this.term as any)._core.linkifier;
+      const row = linkifier?.currentLink?.link.range.start.y;
+      if (row > this.term.buffer.active.viewportY + this.term.rows) linkifier._clearCurrentLink?.();
+      this.underline([]);
+      this.schedule();
+    });
+    this.term.onRender(({ start, end }) => {
+      // xterm watches the row under the pointer. Recheck the rest of a wrapped OSC link
+      // when a program redraws a continuation without touching that row.
+      if (this.oscAnchor && this.linkLines.length) {
+        const { x, y, right, first, last } = this.oscAnchor;
+        const top = this.term.buffer.active.viewportY;
+        const row = y - top;
+        if ((end < row || start > row) && end + top >= first && start + top <= last) this.hoverOsc(x, y, right);
+      }
+      this.schedule();
+    });
     this.term.onWriteParsed(() => this.schedule());
     this.term.registerLinkProvider({
       provideLinks: (y, cb) => {
@@ -901,10 +919,19 @@ export class TermSession {
   // ---------- links ----------
 
   private linkLines: HTMLElement[] = [];
+  private oscAnchor?: { x: number; y: number; right: number; first: number; last: number };
+  private hoverOsc(x: number, y: number, right: number) {
+    const pieces = this.oscPieces(x, y, right);
+    this.underline(pieces);
+    const rows = pieces.map((p) => p.row);
+    if (rows.length) this.oscAnchor = { x, y, right, first: Math.min(...rows), last: Math.max(...rows) };
+  }
+
   /** Draws a link's underline along pieces of it the terminal does not underline itself: a link that runs over
    *  several rows is only underlined, by the terminal, on the row the pointer is on. `row` counts from the top of
    *  the scrollback, `x` from the first column, both from 0. An empty list takes the lines away. */
   private underline(pieces: { row: number; x: number; w: number }[]) {
+    this.oscAnchor = undefined;
     for (const el of this.linkLines) el.remove();
     this.linkLines = [];
     const screen = pieces.length ? this.term.element?.querySelector<HTMLElement>('.xterm-screen') : null;
@@ -925,45 +952,36 @@ export class TermSession {
 
   /** Follow a marked link across a soft wrap only. The same destination on the next hard line is a
    *  separate link, not evidence that this label continues there. */
-  private oscPieces(x: number, y: number) {
+  private oscPieces(x: number, y: number, right: number) {
     const out: { row: number; x: number; w: number }[] = [];
     const buf = this.term.buffer.active;
-    const lines = (this.term as any)._core._bufferService.buffer.lines;
     const cols = this.term.cols;
-    const mark = (row: number, col: number) => lines.get(row)?._extendedAttrs?.[col]?.urlId;
+    // xterm keeps old entries in _extendedAttrs when a program paints plain text over a link.
+    // Load each live cell and check its attribute flag before reading the reused cell's link id.
+    const cell = buf.getNullCell() as any;
+    const mark = (row: number, col: number) => {
+      const current = buf.getLine(row)?.getCell(col, cell);
+      return current && cell.hasExtendedAttrs() ? cell.extended.urlId : 0;
+    };
     const id = mark(y, x);
     if (!id) return out;
-    // The same link: a program may reopen one link on each row, which gives it a new id, so compare the destination.
-    const links = (this.term as any)._core._oscLinkService;
-    const same = (m: number | undefined) => m !== undefined && (m === id || (!!links?.getLinkData(m) && links.getLinkData(m)?.uri === links.getLinkData(id)?.uri && links.getLinkData(m)?.id === links.getLinkData(id)?.id));
-    const piece = (row: number, col: number) => {
-      let a = col; let b = col;
-      while (a > 0 && same(mark(row, a - 1))) a--;
-      while (b + 1 < cols && same(mark(row, b + 1))) b++;
-      return { row, x: a, w: b - a + 1 };
-    };
-    const start = piece(y, x);
-    // A cell with no character of its own (a space, or nothing).
-    const blank = (row: number, col: number) => !mark(row, col) && (buf.getLine(row)?.getCell(col)?.getChars() || ' ') === ' ';
-    // Only blank cells before `col` on its row: the link starts there, past an indent before a broken line.
-    const leads = (row: number, col: number) => { for (let c = 0; c < col; c++) if (!blank(row, c)) return false; return true; };
-    // Where the link picks up on a row: its first cell, past any indent. -1 if the row does not go on with it.
-    const entry = (row: number) => {
-      for (let c = 0; c < Math.min(cols, 24); c++) { if (same(mark(row, c))) return c; if (!blank(row, c)) return -1; }
-      return -1;
-    };
-    // The link runs on to the next row when it fills this one to the edge (a soft wrap, or a row a program broke
-    // itself) and that row goes on with it. Only the link's own cells are followed, so other text is not underlined.
-    for (let p = start; p.x + p.w === cols && p.row - y < 12 && buf.getLine(p.row + 1);) {
-      const c = entry(p.row + 1);
-      if (c < 0) break;
-      p = piece(p.row + 1, c);
-      out.push(p);
+    // A soft wrap preserves the OSC id. Even a full line followed by the same destination can
+    // be a different link when the program starts another line explicitly.
+    for (let row = y + 1; right === cols && row <= y + 12 && buf.getLine(row)?.isWrapped; row++) {
+      if (mark(row - 1, cols - 1) !== id) break;
+      let w = 0;
+      while (w < cols && mark(row, w) === id) w++;
+      if (!w) break;
+      out.push({ row, x: 0, w });
+      if (w < cols) break;
     }
-    for (let p = start; leads(p.row, p.x) && p.row > 0 && y - p.row < 12;) {
-      if (!same(mark(p.row - 1, cols - 1))) break;
-      p = piece(p.row - 1, cols - 1);
-      out.push(p);
+    for (let row = y - 1; x === 0 && row >= 0 && row >= y - 12 && buf.getLine(row + 1)?.isWrapped; row--) {
+      if (mark(row + 1, 0) !== id) break;
+      let start = cols;
+      while (start > 0 && mark(row, start - 1) === id) start--;
+      if (start === cols) break;
+      out.push({ row, x: start, w: cols - start });
+      if (start > 0) break;
     }
     return out;
   }

@@ -145,6 +145,7 @@ const api = {
     windowButtons: (show: boolean) => ipcRenderer.send('win:buttons', show),
     material: (name: string | null) => ipcRenderer.send('win:material', name),
     onMenuCommand: (fn: (cmd: string) => void) => on('menu:command', fn),
+    onFrameKey: (fn: (key: { key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }) => void) => on('frame:key', fn),
     onFullscreen: (fn: (on: boolean) => void) => on('win:fullscreen', fn),
     onFocus: (fn: (on: boolean) => void) => on('win:focus', fn),
     /** Files handed to the app from outside (`open -a Astrolabe note.md`): `onOutsideFiles` says some are waiting
@@ -156,8 +157,12 @@ const api = {
   agent: {
     /** Whether a provider's program is installed and signed in (null: it cannot say). */
     check: (provider: string) => ipcRenderer.invoke('agent:check', provider) as Promise<{ installed: boolean; signedIn: boolean | null; detail?: string; login: string; install: string; models?: { id: string; name: string }[] } | null>,
-    send: (turnId: string, spec: { provider: string; prompt: string; cwd: string; session?: string; edit: boolean; model?: string }) => ipcRenderer.invoke('agent:send', turnId, spec) as Promise<boolean>,
+    send: (turnId: string, spec: { provider: string; prompt: string; images?: string[]; cwd: string; session?: string; edit: boolean; model?: string; allowed?: string[]; all?: boolean }) => ipcRenderer.invoke('agent:send', turnId, spec) as Promise<boolean>,
     stop: (turnId: string) => ipcRenderer.send('agent:stop', turnId),
+    /** Changes what a running turn may do without asking. */
+    mode: (turnId: string, mode: { edit: boolean; all: boolean }) => ipcRenderer.send('agent:mode', turnId, mode),
+    /** Answers a question a turn is waiting on: this once, for the whole conversation, or no. */
+    answer: (turnId: string, askId: string, answer: 'once' | 'chat' | 'no') => ipcRenderer.send('agent:answer', turnId, askId, answer),
     onEvent: (fn: (turnId: string, event: any) => void) => on('agent:event', fn),
   },
   settings: {

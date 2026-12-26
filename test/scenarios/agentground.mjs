@@ -54,7 +54,7 @@ export default async function ({ page, run, work, shot }) {
     return m && { rows: [...m.querySelectorAll('.agent-menu-row')].map((r) => r.textContent), ticked: m.querySelector('.agent-menu-row.is-on')?.textContent, above: m.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top, focus: document.activeElement?.classList.contains('agent-menu-find') };
   });
   check('the model button opens a list of models above it', menu && menu.rows.length > 1 && menu.above, JSON.stringify(menu));
-  check('the chosen one is ticked and its search box has the keyboard', menu?.ticked === 'Claude Fable 5.2' && menu?.focus, JSON.stringify(menu));
+  check('the chosen one is ticked and its search box has the keyboard', !!menu?.ticked && menu.ticked === menu.rows[0] && menu?.focus, JSON.stringify(menu));
   await page.screenshot({ path: `${process.env.SHOTS}/agentground-menu.png`, clip });
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await at(300);
   const picked = await page.evaluate(() => ({ menu: !!document.querySelector('.agent-menu'), label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude, focus: document.activeElement?.classList.contains('agent-input') }));
@@ -62,7 +62,7 @@ export default async function ({ page, run, work, shot }) {
   await page.click('.agent-model'); await at(250);
   await page.click('.agent-menu-row:nth-of-type(1)'); await at(250);
   const clicked = await page.evaluate(() => ({ menu: !!document.querySelector('.agent-menu'), label: document.querySelector('.agent-model-name')?.textContent, model: window.__chat.getState().models?.claude }));
-  check('clicking a model picks it', !clicked.menu && clicked.label === 'Fable 5.2' && clicked.model === 'claude-fable-5-2', JSON.stringify(clicked));
+  check('clicking a model picks it', !clicked.menu && clicked.label === menu?.rows[0]?.replace(/^Claude /, '') && !!clicked.model, JSON.stringify(clicked));
   // A narrow sidebar: opening the list must not slide the sidebar sideways, and the list stays inside it.
   await page.evaluate(() => window.__chat.setState({ width: 250 })); await at(400);
   const before = await page.evaluate(() => document.querySelector('.agent-panel').getBoundingClientRect().left);

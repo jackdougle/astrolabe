@@ -24,9 +24,11 @@ fs.writeFileSync(path.join(work, 'notes', 'plan.md'), '# Plan\n\nA paragraph wit
 fs.writeFileSync(path.join(work, 'main.py'), 'import sys\n\n\ndef greet(name):\n    return f"hello {name}, this is a deliberately long line that should wrap when the editor pane is narrow enough to need it"\n\n\nprint(greet(sys.argv[1] if len(sys.argv) > 1 else "world"))\n');
 fs.writeFileSync(path.join(work, 'data.json'), '{\n  "a": 1,\n  "b": [1, 2, 3]\n}\n');
 
+// A scenario can supply local agent executables before Electron starts looking for them.
+const agentPath = mod.setupAgents?.(cfg);
 const app = await electron.launch({
   ...(process.env.APP ? { executablePath: process.env.APP, args: [] } : { args: ['.'] }), cwd: root,
-  env: { ...process.env, ASTROLABE_CONFIG_DIR: cfg, ASTROLABE_TEST: process.env.FOCUSED ? 'focused' : 'background', HISTFILE: path.join(cfg, 'hist'), ASTROLABE_START_DIR: work },
+  env: { ...process.env, ...(agentPath ? { ASTROLABE_AGENT_PATH: agentPath } : {}), ASTROLABE_CONFIG_DIR: cfg, ASTROLABE_TEST: process.env.FOCUSED ? 'focused' : 'background', HISTFILE: path.join(cfg, 'hist'), ASTROLABE_START_DIR: work },
 });
 const page = await app.firstWindow();
 const logs = [];

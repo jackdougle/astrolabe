@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { api, basename, tildify } from '../lib/api';
-import { attachPaths, closeFileTab, handleShortcut, newFileBeside, pathsOf, pickAndAttach, renameEntry, runCommand, shortcutLabel, updateApp } from '../lib/commands';
+import { attachPaths, barKey, closeFileTab, handleShortcut, newFileBeside, pathsOf, pickAndAttach, renameEntry, runCommand, shortcutLabel, updateApp } from '../lib/commands';
+import { acceptsImagePaste, imagePaste } from '../lib/agentImages';
 import { areaRects, computeLayout, DividerRect, editorHeaderColumns, findSplit, keepLeaves, leafShares, LayoutNode, leaves } from '../lib/layout';
 import { carry, docking } from '../lib/dock';
 import { graphRoot, isGraph } from '../lib/graph';
@@ -21,6 +22,8 @@ import { useGlass } from '../lib/glass';
 import { Icon } from './Icons';
 import { tip, Tooltip } from './Tooltip';
 import { Palette } from './Palette';
+import { ScriptPrompt } from './ScriptPrompt';
+import { useScriptAsk } from '../lib/scripts';
 import { Sidebar } from './Sidebar';
 import { AgentPanel, agentWidth } from './AgentPanel';
 import { useChat } from '../lib/agent';
@@ -38,7 +41,8 @@ export function App() {
   const focused = useStore((s) => focusedId(s));
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (!useStore.getState().palette) handleShortcut(e); };
+    // The palette has the keys while it is open (and answers the side bars' keys itself).
+    const onKey = (e: KeyboardEvent) => { if (!useStore.getState().palette && (!useScriptAsk.getState().asking || barKey(e))) handleShortcut(e); };
     window.addEventListener('keydown', onKey, true);
     richHooks.attach = () => { pickAndAttach(); };
     // Dropping files on a pane attaches them there.
@@ -52,14 +56,24 @@ export function App() {
       if (id) useStore.getState().focusPane(id);
       void pathsOf(files).then((paths) => attachPaths(paths, id, { x: e.clientX, y: e.clientY }));
     };
-    // Pasting files or a picture into a terminal attaches them the same way: to the command line, or to the
-    // program running there (an agent takes an image's path as the image). A picture pasted into a note goes into
-    // the note. Code keeps its own paste, and so does a note for everything else.
+    // Codex and Claude Code have a dedicated clipboard image key. Use it for a bitmap
+    // pasted into a running agent, before a URL from the same clipboard can reach xterm.
     const onPaste = (e: ClipboardEvent) => {
-      const files = [...(e.clipboardData?.files ?? [])];
-      if (!files.length) return;
+      const data = e.clipboardData;
+      if (!data) return;
       const id = ((e.target as HTMLElement).closest?.('.pane') as HTMLElement | null)?.dataset.pane;
       const pane = id ? useStore.getState().panes[id] : null;
+      if (pane?.kind === 'terminal' && acceptsImagePaste(pane)) {
+        const images = imagePaste(data);
+        if (images.length) {
+          e.preventDefault(); e.stopPropagation();
+          if (data.files.length === 1 && !api.fs.pathOf(images[0])) getSession(pane.id)?.send('\x16');
+          else void pathsOf(images).then((paths) => attachPaths(paths, pane.id));
+          return;
+        }
+      }
+      const files = [...data.files];
+      if (!files.length) return;
       const intoNote = pane?.kind === 'editor' && !!pane.active && isMarkdown(pane.active) && !(e.target as HTMLElement).closest?.('.rich-title') && files.some((f) => f.type.startsWith('image/'));
       if (!id || !pane || (pane.kind !== 'terminal' && !intoNote)) return;
       // Copied text that comes with a picture of itself (a table, styled text) is still pasted as text.
@@ -83,6 +97,8 @@ export function App() {
     window.addEventListener('drop', onDrop);
     const offs = [
       api.app.onMenuCommand((cmd) => runCommand(cmd)),
+      // (Missing until the app itself is relaunched after the update that added it.)
+      api.app.onFrameKey?.((key) => { const bar = barKey(key); if (bar) runCommand(bar); }) ?? (() => {}),
       api.app.onFullscreen((on) => useStore.setState({ fullscreen: on })),
       api.app.onFocus((on) => { document.body.classList.toggle('is-blurred', !on); if (on) refreshFiles(); }),
       bus.on('theme.preview', (id?: string) => allSessions().forEach((s) => s.applyAppearance(id))),
@@ -142,6 +158,7 @@ export function App() {
         <AgentPanel />
       </div>
       <Palette />
+      <ScriptPrompt />
       <Toast />
       <UpdateNotice />
       <Incoming />
@@ -1104,8 +1121,25 @@ const KEY_QUIET = 2500;
 /** A notice at the top middle of the window once the folder this copy was built from holds something newer: it is the way to
  *  update (no key does it). Closing it puts it away until the folder next goes from matching to changed, or
  *  the change grows from one a reload brings in to one that needs a relaunch. */
+/** Settings on disk that differ from the window's own: the file was changed from outside (by hand, or by an agent).
+ *  The window writes its settings out whole on every change, so any key it reads differently there is such a change.
+ *  The file as the window first finds it counts as its own (a setting the window moved to a new default on loading
+ *  differs from the file until the next save), and so does the file at a dismissal, so the same change does not
+ *  bring the notice back. */
+async function settingsOnDisk() {
+  const disk = (await api.settings.load().catch(() => null)) as Record<string, unknown> | null;
+  if (!disk) return null;
+  const mine = useStore.getState().settings as unknown as Record<string, unknown>;
+  const differs = Object.keys(disk).some((k) => k !== 'settingsVersion' && JSON.stringify(disk[k]) !== JSON.stringify(mine[k]));
+  return { differs, text: JSON.stringify(disk) };
+}
+
 function UpdateNotice() {
-  const [pending, setPending] = useState<'reload' | 'relaunch' | null>(null);
+  const [pending, setPending] = useState<'reload' | 'relaunch' | 'settings' | null>(null);
+  /** The settings file as the window first found it, and as it was when a "Settings changed" notice was dismissed. */
+  const dismissedSettings = useRef<string | null>(null);
+  /** A difference seen at the last look: one is shown only once it is seen twice, past a save still on its way. */
+  const settingsSeen = useRef(false);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
   /** When the source had last changed as the notice was dismissed: a newer change brings it back. */
@@ -1133,19 +1167,30 @@ function UpdateNotice() {
         const at = (await api.app.sourceAt?.().catch(() => 0)) ?? 0;
         if (at > tried.current && Date.now() - at > SOURCE_QUIET && Date.now() - lastKey.current > KEY_QUIET) {
           tried.current = at; going = true;
+          // The page that comes up after the reload says so, so an update made by itself is not invisible.
+          try { sessionStorage.setItem('astrolabe.updated', '1'); } catch {}
           const running = Object.values(useStore.getState().panes).filter((p: any) => p.kind === 'terminal' && p.running).length;
           const res = await api.app.installUpdate(running).catch(() => ({ ok: false, detail: 'unknown error' }));
           going = false;
           if (!live) return;
+          if (!res.ok) { try { sessionStorage.removeItem('astrolabe.updated'); } catch {} }
           if (!res.ok && res.detail !== 'Already updating') { setAutoFailed(true); useStore.getState().showToast(`Update failed: ${res.detail ?? 'unknown error'}`, 8000); }
           return;
         }
       }
       if (status !== 'reload') setAutoFailed(false);
       if (document.visibilityState !== 'visible') return;
-      setPending(status === 'reload' || status === 'relaunch' ? status : null);
+      const disk = await settingsOnDisk();
+      if (dismissedSettings.current === null) dismissedSettings.current = disk?.text ?? '';
+      const changed = !!disk?.differs && settingsSeen.current && disk.text !== dismissedSettings.current;
+      settingsSeen.current = !!disk?.differs;
+      if (!live) return;
+      setPending(status === 'reload' || status === 'relaunch' ? status : changed ? 'settings' : null);
       if (dismissedAt.current && (await api.app.sourceAt?.().catch(() => 0) ?? 0) > dismissedAt.current) { dismissedAt.current = 0; setHidden(false); }
     };
+    try {
+      if (sessionStorage.getItem('astrolabe.updated')) { sessionStorage.removeItem('astrolabe.updated'); setTimeout(() => useStore.getState().showToast('Astrolabe updated', 3000), 600); }
+    } catch {}
     void look();
     const timer = window.setInterval(look, UPDATE_POLL);
     const offFocus = api.app.onFocus((on) => { if (on) void look(); });
@@ -1154,13 +1199,18 @@ function UpdateNotice() {
   useEffect(() => { setHidden(false); }, [pending]);
   if (!pending || hidden || (pending === 'reload' && auto && !autoFailed)) return null;
   const relaunch = pending === 'relaunch';
-  const go = async () => { setBusy(true); try { await updateApp(); } finally { setBusy(false); } };
+  // A window reloaded reads its settings again and keeps its terminals running.
+  const go = async () => { setBusy(true); try { if (pending === 'settings') api.app.reloadWindow(); else await updateApp(); } finally { setBusy(false); } };
   return (
     <div className="update-notice" role="status">
       <span className="update-dot" />
-      <span>Astrolabe has been updated</span>
+      <span>{pending === 'settings' ? 'Settings changed' : 'Astrolabe has been updated'}</span>
       <button className="update-go" disabled={busy} onClick={go}>{relaunch ? 'Relaunch' : 'Reload'}</button>
-      <button className="update-x" aria-label="Dismiss" onClick={async () => { setHidden(true); dismissedAt.current = (await api.app.sourceAt?.().catch(() => 0)) || Date.now(); }}><Icon name="x" size={11} /></button>
+      <button className="update-x" aria-label="Dismiss" onClick={async () => {
+        setHidden(true);
+        if (pending === 'settings') dismissedSettings.current = (await settingsOnDisk())?.text ?? '';
+        else dismissedAt.current = (await api.app.sourceAt?.().catch(() => 0)) || Date.now();
+      }}><Icon name="x" size={11} /></button>
     </div>
   );
 }

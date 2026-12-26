@@ -20,13 +20,23 @@ export const providerName = (id: ProviderId) => PROVIDERS.find((p) => p.id === i
 
 /** A passage of a note a message is about. */
 export interface Quote { passage: string; path: string; lines?: [number, number] }
-export type Item = { kind: 'text'; text: string; block: string } | { kind: 'tool'; name: string; detail?: string };
+/** A question the agent is waiting on (Claude Code's permission questions, and computer use's). `rule` is what "for this
+ *  chat" allows, `scope` the same in words. */
+export interface Ask { kind: 'ask'; id: string; title: string; detail?: string; rule?: string; scope?: string; answer?: 'once' | 'chat' | 'no' }
+/** Something that happened to the reply rather than in it: a safeguard flagged it. `detail` is Markdown; `fresh`
+ *  offers a new conversation. */
+export interface Note { kind: 'note'; text: string; detail?: string; fresh?: boolean }
+export type Item = { kind: 'text'; text: string; block: string } | { kind: 'tool'; name: string; detail?: string } | Ask | Note;
 export interface Msg {
   id: string; role: 'user' | 'agent'; provider: ProviderId;
   /** What the user typed (user messages). */
-  text?: string; quote?: Quote;
+  text?: string; quote?: Quote; images?: string[];
   /** What the agent said and did, in order (agent messages). */
   items?: Item[]; error?: string; pending?: boolean;
+  /** While it works: what the agent is doing, from its thinking. */
+  doing?: string;
+  /** A safeguard refused this exchange, so it is left out when the conversation is handed to an agent again. */
+  flagged?: boolean;
 }
 export interface Model { id: string; name: string; efforts?: string[]; defaultEffort?: string; fast?: boolean }
 export interface Status { installed: boolean; signedIn: boolean | null; detail?: string; login: string; install: string; models?: Model[]; checking?: boolean; at: number }
@@ -42,18 +52,27 @@ interface Chat {
   tune?: Partial<Record<ProviderId, { effort: string; fast: boolean }>>;
   /** The agent may change files (they show as changes to accept or reject in an open file). */
   edit: boolean;
+  /** Claude Code does everything without asking (its bypassPermissions mode), changing files included. */
+  all?: boolean;
   messages: Msg[];
+  /** What has been allowed for the whole conversation (the rules of questions answered so). */
+  allowed?: string[];
+  /** A safeguard moved Claude from one model to another: it stays on `to` while `from` is the one picked, until a
+   *  model is picked or the conversation starts again (as Claude Code itself does). */
+  fallback?: { from: string; to: string };
   /** Each provider's own session for this conversation, and how many messages it has been given. */
   sessions: Partial<Record<ProviderId, { id: string; seen: number }>>;
   /** The turn running, if any. */
   /** The reply being written. `stale`: a message was deleted or edited meanwhile, so its session must not be kept. */
-  turn: { id: string; msg: string; provider: ProviderId; session?: string; stale?: boolean } | null;
+  turn: { id: string; msg: string; provider: ProviderId; session?: string; stale?: boolean; model?: string; refused?: boolean } | null;
   status: Partial<Record<ProviderId, Status>>;
   /** A passage waiting to go with the next message (asked about from a note with the sidebar's box). */
   quote: Quote | null;
 }
 
 const KEY = 'astrolabe.agentChat';
+/** A reply's items once nothing can answer its questions any more: those left open count as no. */
+const closed = (items?: Item[]) => items?.map((i) => (i.kind === 'ask' && !i.answer ? { ...i, answer: 'no' as const } : i));
 /** Until one is chosen here, the agent last started in a terminal (ask.ts keeps track of it). */
 function fromLast(): ProviderId {
   let name = '';
@@ -75,7 +94,7 @@ function load(): Chat {
     // A turn still running survives a reload in place (the program keeps going in the main process). After a
     // relaunch it has gone.
     if (chat.turn && !resumed()) {
-      chat.messages = chat.messages.map((m) => (m.id === chat.turn!.msg ? { ...m, pending: false, error: m.error ?? 'Interrupted when Astrolabe closed.' } : m));
+      chat.messages = chat.messages.map((m) => (m.id === chat.turn!.msg ? { ...m, pending: false, doing: undefined, items: closed(m.items), error: m.error ?? 'Interrupted when Astrolabe closed.' } : m));
       chat.turn = null;
     }
     return chat;
@@ -116,7 +135,14 @@ export function setOpen(open: boolean) {
 }
 export const toggleOpen = () => setOpen(!C().open);
 export function setWidth(px: number) { set({ width: Math.round(px) }); }
-export function setEdit(edit: boolean) { set({ edit }); }
+/** Read only and "Accept all" cannot both hold, so each switches the other off. */
+export function setEdit(edit: boolean) { set((c) => ({ edit, all: edit && !!c.all })); tellMode(); }
+export function setAll(all: boolean) { set((c) => ({ all, edit: all || c.edit })); tellMode(); }
+/** A reply already running is told too, so it stops (or starts) asking from there. */
+function tellMode() {
+  const { turn, edit, all } = C();
+  if (turn?.provider === 'claude') api.agent?.mode?.(turn.id, { edit, all: !!all });
+}
 export function setProvider(provider: ProviderId) { set({ provider }); void verify(provider); }
 export function cycleProvider(step = 1) {
   const i = PROVIDERS.findIndex((p) => p.id === C().provider);
@@ -216,6 +242,7 @@ function flagsFor(provider: ProviderId): { effort?: string; fast?: boolean } {
 }
 /** Picks a model group (from the menu), keeping the effort and speed in use where it can. */
 export function setGroup(group: ModelGroup, provider: ProviderId = C().provider) {
+  if (provider === 'claude') set({ fallback: undefined });
   const now: Variant = provider === C().provider ? chosenOf(provider).variant : { id: '', effort: '', fast: false };
   setVariant(provider, variantFor(group, now.effort, now.fast, !!now.thinking));
 }
@@ -266,12 +293,14 @@ export function shortModelName(name: string) {
 }
 /** Picks a model from the model menu, switching to its agent if it is another one's. */
 export function setModel(id: string, provider: ProviderId = C().provider) {
+  if (provider === 'claude') set({ fallback: undefined });
   if (provider !== C().provider) setProvider(provider);
   set((c) => ({ models: { ...c.models, [provider]: id } }));
 }
 /** Steps to the provider's next (or previous) model, keeping the effort and speed in use where it can. */
 export function cycleModel(step = 1) {
   const p = C().provider;
+  void verify(p); // so a model that came out while the sidebar stood open joins the list
   const groups = groupsOf(p);
   if (groups.length < 2) return;
   const at = Math.max(0, groups.indexOf(chosenOf(p).group));
@@ -279,8 +308,9 @@ export function cycleModel(step = 1) {
 }
 export function setQuote(quote: Quote | null) { set({ quote }); }
 export function newChat() {
+  window.dispatchEvent(new Event('agent:new'));
   stop();
-  set({ messages: [], sessions: {}, turn: null, quote: null });
+  set({ messages: [], sessions: {}, turn: null, quote: null, allowed: [], fallback: undefined });
 }
 
 /** Asks the provider's program whether it is installed and signed in. Answers are kept for five minutes. */
@@ -310,15 +340,16 @@ function fileInFront() {
 
 /** The plain words of a message, for handing the conversation to a provider that did not see it. */
 function plain(m: Msg) {
+  if (m.flagged) return '';
   if (m.role === 'user') return m.quote ? passageMessage(m.text ?? '', m.quote.passage, m.quote.path, m.quote.lines) : m.text ?? '';
-  return (m.items ?? []).map((i) => (i.kind === 'text' ? i.text : `[used ${i.name}${i.detail ? `: ${i.detail}` : ''}]`)).join('\n').trim() || (m.error ? `[error: ${m.error}]` : '');
+  return (m.items ?? []).map((i) => (i.kind === 'text' ? i.text : i.kind === 'ask' ? (i.answer === 'no' ? `[not allowed: ${i.title}]` : '') : i.kind === 'note' ? '' : `[used ${i.name}${i.detail ? `: ${i.detail}` : ''}]`)).join('\n').trim() || (m.error ? `[error: ${m.error}]` : '');
 }
 
 /** What is sent for a new user message: the conversation this provider has not seen, then the message. */
 function promptFor(provider: ProviderId, msg: Msg, before: Msg[]) {
   const seen = C().sessions[provider]?.seen ?? 0;
   const missed = before.slice(seen).filter((m) => plain(m));
-  const own = plain(msg);
+  const own = plain(msg) || (msg.images?.length === 1 ? 'Image attached.' : 'Images attached.');
   const file = fileInFront();
   const where = file && !msg.quote ? `\n\n(Open in the editor: ${tildify(file)})` : '';
   if (!missed.length) return own + where;
@@ -326,20 +357,41 @@ function promptFor(provider: ProviderId, msg: Msg, before: Msg[]) {
   return `Here is this conversation so far (some answers may be from other assistants, or from an earlier session of yours):\n\n${missed.map((m) => `${who(m)}: ${plain(m)}`).join('\n\n')}\n\n---\n\nThe user's new message:\n\n${own}${where}`;
 }
 
-/** Sends a message to the provider chosen. With a passage waiting (or given), the message is about it. */
-export async function send(text: string, quote: Quote | null = C().quote) {
+/** A model's short name ("Opus 5.6") from its id, as the model menu lists it or else read from the id itself. */
+export function modelLabel(id: string) {
+  const known = modelsOf('claude').find((m) => m.id === id);
+  if (known) return shortModelName(known.name);
+  const m = /^claude-([a-z]+)-(\d+(?:-\d+)*)/i.exec(id.replace(/\[.*\]$/, ''));
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2].split('-').filter((p) => p.length < 8).join('.')}` : id || 'another model';
+}
+/** The model a safeguard moved Claude to, while it stands in for the one picked; else null. */
+export function fallbackOf(provider: ProviderId) {
+  const fb = C().fallback;
+  return provider === 'claude' && fb && chosenOf('claude').variant.id === fb.from ? fb.to : null;
+}
+
+function canSendImages(images?: string[]) {
+  if (!images?.length || ['claude', 'codex'].includes(C().provider)) return true;
+  useStore.getState().showToast('Choose Claude or Codex to send images');
+  return false;
+}
+
+export async function send(text: string, quote: Quote | null = C().quote, images?: string[]) {
   const c = C();
-  if (c.turn || !text.trim()) return false;
+  if (c.turn || (!text.trim() && !images?.length) || !canSendImages(images)) return false;
   if (!api.agent) { useStore.getState().showToast('Relaunch Astrolabe to use the AI sidebar'); return false; }
   const provider = c.provider;
-  const user: Msg = { id: newId(), role: 'user', provider, text: text.trim(), quote: quote ?? undefined };
+  const user: Msg = { id: newId(), role: 'user', provider, text: text.trim(), images, quote: quote ?? undefined };
   const reply: Msg = { id: newId(), role: 'agent', provider, items: [], pending: true };
   const prompt = promptFor(provider, user, c.messages);
   const turnId = newId();
   const session = c.sessions[provider]?.id;
-  set({ messages: [...c.messages, user, reply], quote: null, turn: { id: turnId, msg: reply.id, provider, session }, open: true });
-  const ok = await api.agent.send(turnId, { provider, prompt, cwd: workDir(), session, edit: c.edit, model: chosenOf(provider).variant.id || undefined, ...flagsFor(provider) }).catch(() => false);
-  if (!ok) finish(turnId, 'Could not start the agent.');
+  const stand = fallbackOf(provider);
+  const model = stand ?? (chosenOf(provider).variant.id || undefined);
+  set({ messages: [...c.messages, user, reply], quote: null, turn: { id: turnId, msg: reply.id, provider, session, model }, open: true });
+  // On a stand-in model, no fast mode: it may not have one.
+  const ok = await api.agent.send(turnId, { provider, prompt, images, cwd: workDir(), session, edit: c.edit, model, ...flagsFor(provider), ...(stand ? { fast: false } : {}), allowed: c.allowed ?? [], all: provider === 'claude' && !!c.all }).catch(() => false);
+  if (!ok) finish(turnId, images?.length ? 'Could not start the agent with these images. Check that they are still available.' : 'Could not start the agent.');
   return true;
 }
 
@@ -352,7 +404,7 @@ export function messageText(m: Msg) {
 /** Every agent forgets the conversation and starts afresh with its next message, handed what is left (promptFor), so
  *  none remembers a message that was deleted or edited. A reply being written keeps going but its session is dropped. */
 function forget() {
-  set((c) => ({ sessions: {}, turn: c.turn ? { ...c.turn, stale: true } : null }));
+  set((c) => ({ sessions: {}, fallback: undefined, turn: c.turn ? { ...c.turn, stale: true } : null }));
 }
 
 /** Takes one message out of the conversation (a reply still being written is stopped first). */
@@ -368,15 +420,32 @@ export async function resend(id: string, text: string) {
   const c = C();
   const at = c.messages.findIndex((m) => m.id === id);
   if (c.turn || at < 0 || !text.trim()) return false;
-  const quote = c.messages[at].quote ?? null;
+  const { images, quote } = c.messages[at];
+  if (!canSendImages(images)) return false;
   forget();
   set({ messages: c.messages.slice(0, at) });
-  return send(text, quote);
+  return send(text, quote ?? null, images);
+}
+
+/** Answers a question the agent is waiting on. */
+export function answer(ask: Ask, how: 'once' | 'chat' | 'no') {
+  const t = C().turn;
+  if (!t || ask.answer) return;
+  if (how === 'chat' && ask.rule) set((c) => ({ allowed: [...new Set([...(c.allowed ?? []), ask.rule!])] }));
+  settle(t.msg, ask.id, how);
+  api.agent?.answer?.(t.id, ask.id, how);
+}
+function settle(msg: string, id: string, how: Ask['answer']) {
+  update(msg, (m) => ({ ...m, items: m.items?.map((i) => (i.kind === 'ask' && i.id === id && !i.answer ? { ...i, answer: how } : i)) }));
 }
 
 export function stop() {
   const t = C().turn;
   if (t) api.agent?.stop(t.id);
+}
+
+function note(msgId: string, n: Note) {
+  update(msgId, (m) => ({ ...m, doing: undefined, items: [...(m.items ?? []), n] }));
 }
 
 function update(msgId: string, fn: (m: Msg) => Msg) {
@@ -386,11 +455,16 @@ function update(msgId: string, fn: (m: Msg) => Msg) {
 function finish(turnId: string, error?: string) {
   const t = C().turn;
   if (!t || t.id !== turnId) return;
-  update(t.msg, (m) => ({ ...m, pending: false, error: error && !(error === 'Stopped.' && m.items?.length) ? error : m.items?.length ? undefined : error }));
+  // A reply that ends with nothing in it says so, rather than leaving an empty space.
+  update(t.msg, (m) => ({ ...m, pending: false, doing: undefined, items: closed(m.items),
+    error: (error && !(error === 'Stopped.' && m.items?.length) ? error : m.items?.length ? undefined : error) ?? (m.items?.length ? undefined : `${providerName(m.provider)} stopped without replying.`) }));
   set((c) => {
     const sessions = { ...c.sessions };
     // The provider has now seen everything up to its reply, so the next message needs no catching up.
-    if (t.session && !t.stale) sessions[t.provider] = { id: t.session, seen: c.messages.length };
+    if (t.session && !t.stale && !t.refused) sessions[t.provider] = { id: t.session, seen: c.messages.length };
+    // Refused: the session keeps what was flagged, and resuming it would be refused again, so the next message starts
+    // a new one, handed the conversation without the flagged exchange.
+    if (t.refused) delete sessions[t.provider];
     return { turn: null, sessions };
   });
   if (error && /log ?in|sign ?in|auth|credential|unauthori[sz]ed|401/i.test(error)) void verify(t.provider, true);
@@ -401,9 +475,32 @@ api.agent?.onEvent((turnId: string, e: any) => {
   if (!t || t.id !== turnId || !e) return;
   if (e.t === 'session') { if (t.session !== e.id) set({ turn: { ...t, session: e.id } }); return; }
   if (e.t === 'done') { finish(turnId, e.error); return; }
+  if (e.t === 'asked') { settle(t.msg, e.id, e.ok ? 'once' : 'no'); return; }
+  if (e.t === 'doing') { update(t.msg, (m) => ({ ...m, doing: e.text || undefined })); return; }
+  if (e.t === 'retract') { update(t.msg, (m) => ({ ...m, items: m.items?.filter((i) => !(i.kind === 'text' && i.block.startsWith(e.prefix))) })); return; }
+  if (e.t === 'flag') {
+    const from = t.model ?? e.from;
+    if (C().fallback?.to !== e.to) set({ fallback: { from: C().fallback?.from ?? from, to: e.to } });
+    const [was, now] = [modelLabel(e.from || from), modelLabel(e.to)];
+    note(t.msg, { kind: 'note', text: `Safeguards flagged this, so ${now} is answering instead of ${was}. The conversation stays on ${now} until you pick another model.` });
+    return;
+  }
+  if (e.t === 'refused') {
+    set({ turn: { ...t, refused: true } });
+    const at = C().messages.findIndex((m) => m.id === t.msg);
+    set((c) => ({ messages: c.messages.map((m, i) => (i === at || i === at - 1 ? { ...m, flagged: true } : m)) }));
+    const who = /^API Error: (.+?)(?:'s| can['’]t)/.exec(e.text)?.[1];
+    const kind = /Details: `\[(\w+)\]`/.exec(e.text)?.[1];
+    const link = /https?:\/\/\S+[\w/]/.exec(e.text)?.[0];
+    note(t.msg, { kind: 'note', fresh: true, text: `Safeguards flagged this, and ${who && who !== 'Claude' ? who : 'Claude'} can't answer it${kind ? ` (${kind.replace(/_/g, ' ')})` : ''}.`,
+      detail: `Your next message starts Claude afresh, without this exchange. If it's refused again, start a new conversation.${link ? ` [Learn more](${link})` : ''}` });
+    return;
+  }
+  if (e.t === 'ask' && !C().open) setOpen(true); // the turn waits on it, so it has to be seen
   update(t.msg, (m) => {
     const items = [...(m.items ?? [])];
-    if (e.t === 'tool') items.push({ kind: 'tool', name: String(e.name), detail: e.detail });
+    if (e.t === 'ask') items.push({ kind: 'ask', id: String(e.id), title: String(e.title), detail: e.detail, rule: e.rule, scope: e.scope });
+    else if (e.t === 'tool') items.push({ kind: 'tool', name: String(e.name), detail: e.detail });
     else if (e.t === 'text') {
       const at = items.findIndex((i) => i.kind === 'text' && i.block === e.block);
       if (at < 0) items.push({ kind: 'text', text: e.text, block: e.block });

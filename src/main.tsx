@@ -21,6 +21,7 @@ import { applyAgentFont, applyHeadingFont, applyNotesFont, loadGoogleFont } from
 import { useStore } from './lib/store';
 import { watchPops } from './lib/popfade';
 import './lib/untitled'; // empty untitled notes are cleared away once you are off them
+import { watchScripts } from './lib/scripts';
 
 // xterm's GPU renderer builds its font string with a leading space, which this
 // Chromium rejects, leaving glyphs at the canvas default of 10px. Trim it.
@@ -41,6 +42,7 @@ async function boot() {
     document.fonts.load('400 13px "Symbols Nerd Font Mono"', '\ue0b0'),
   ]).catch(() => {});
   await useStore.getState().init();
+  watchScripts();
   let previousFile: string | null | undefined;
   const publishFile = (state: ReturnType<typeof useStore.getState>) => {
     const editor = state.panes[state.editors.active];

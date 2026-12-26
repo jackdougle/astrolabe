@@ -1,4 +1,5 @@
 // Links must not underline unrelated rows. Soft wraps still underline the rest of the same link.
+export const settings = { autoUpdate: false };
 export default async function ({ page, run, work }) {
   let fails = 0;
   const ok = (name, pass, detail = '') => { if (!pass) fails += 1; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${detail && !pass ? `: ${detail}` : ''}`); };
@@ -93,6 +94,29 @@ export default async function ({ page, run, work }) {
   ok('wrapped OSC 8 spans three rows', first >= 0 && last === first + 2, `rows ${first}..${last}`);
   await hover(t, first, 10);
   ok('wrapped OSC 8: the other rows are underlined', (await lines()) === `${first + 1}:0+${t.cols} ${last}:0+${tail}`, await lines());
+
+  // Terminal apps redraw in place. Overwriting cells must retire their old hyperlink attributes.
+  await write(['\x1b[2;1H' + 'z'.repeat(t.cols)]);
+  await hover(t, 0, 5);
+  ok('overwritten continuation stops the underline', (await lines()) === '', await lines());
+  await hover(t, 2, 5);
+  ok('overwritten row above stops the underline', (await lines()) === '', await lines());
+
+  // Repeated labels can fill entire rows, even with the same explicit id.
+  const label = '\x1b]8;id=one;https://example.com/doc\x07' + 'a'.repeat(t.cols) + '\x1b]8;;\x07';
+  await write(['\x1b[H\x1b[2J', [label, label, label].join('\r\n')]);
+  await hover(t, 1, 6);
+  ok('full-width hard lines stay separate', (await lines()) === '', await lines());
+
+  // A scroll can carry the old link below the visible screen while the mouse stays still.
+  await write(['\x1b[H\x1b[2J', '\r\n'.repeat(t.rows.length + 10), label]);
+  t = await term();
+  await hover(t, t.rows.length - 1, 6);
+  const pointed = () => page.evaluate(() => !!document.querySelector('.xterm-cursor-pointer'));
+  ok('link at bottom is active', await pointed());
+  await page.evaluate(() => [...window.__sessions.values()][0].term.scrollLines(-4));
+  await at(200);
+  ok('scrolling past the link clears hover without a mouse move', !(await pointed()));
 
   if (fails) throw new Error(`${fails} failed`);
 }

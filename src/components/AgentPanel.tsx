@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { api, basename, tildify } from '../lib/api';
-import { chosenOf, cycleEffort, cycleModel, deleteMessage, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, messageText, resend, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
+import { answer, Ask, chosenOf, fallbackOf, modelLabel, Note, cycleEffort, cycleModel, deleteMessage, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, messageText, resend, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setAll, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
 import { runInNewTab } from '../lib/ask';
 import { openLink } from '../lib/links';
 import { exitDelay, reducedMotion } from '../lib/motion';
 import { focusPane } from '../lib/panes';
-import { focusedId } from '../lib/store';
+import { imagePaste } from '../lib/agentImages';
+import { localImageAddress } from '../lib/richImages';
+import { focusedId, useStore } from '../lib/store';
 import { Icon } from './Icons';
 import { tip } from './Tooltip';
 import { glideCaret } from '../lib/textCaret';
@@ -46,9 +48,36 @@ function Panel({ open }: { open: boolean }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [saving, setSaving] = useState(0);
+  const generation = useRef(0);
+  const attach = async (files: File[]) => {
+    const current = generation.current;
+    setSaving((n) => n + 1);
+    try {
+      const paths: string[] = [];
+      for (const file of files) {
+        const type = /^image\/(png|jpeg|webp|gif)$/.exec(file.type)?.[1];
+        if (!type) throw new Error('Use a PNG, JPEG, WebP or GIF image');
+        const result = await api.fs.savePasted('image.' + type, new Uint8Array(await file.arrayBuffer()));
+        if (!result.path) throw new Error(result.error ?? 'Could not save image');
+        paths.push(result.path);
+      }
+      if (generation.current === current) setImages((prev) => [...prev, ...paths]);
+    } catch (err) {
+      useStore.getState().showToast(String((err as Error).message));
+    } finally { setSaving((n) => n - 1); }
+  };
+  useEffect(() => {
+    const reset = () => { generation.current++; setImages([]); };
+    window.addEventListener('agent:new', reset);
+    return () => window.removeEventListener('agent:new', reset);
+  }, []);
   const stick = useRef(true);
   const status = chat.status[chat.provider];
   const model = modelName(chat.provider);
+  const stand = fallbackOf(chat.provider);
+  void chat.fallback; // (re-renders when a safeguard moves it to another model)
   void chat.models; // (re-renders when the model changes)
   const busy = !!chat.turn;
 
@@ -64,7 +93,7 @@ function Panel({ open }: { open: boolean }) {
   }, []);
 
   // Stays scrolled to the newest words while they stream, unless scrolled up to read.
-  useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [chat.messages]);
+  useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [chat.messages, chat.quote]);
   // The header floats over the top of the conversation: once text runs under it, each of its buttons shows its square.
   const onScroll = () => {
     const el = log.current; if (!el) return;
@@ -96,17 +125,28 @@ function Panel({ open }: { open: boolean }) {
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
   };
 
+  const ready = !saving && (!!draft.trim() || images.length > 0);
   const submit = async () => {
-    if (busy || !draft.trim()) return;
+    if (busy || !ready) return;
     stick.current = true;
-    if (await send(draft)) setDraft('');
+    if (await send(draft, chat.quote, images.length ? images : undefined)) {
+      setDraft('');
+      setImages((current) => current.filter((path) => !images.includes(path)));
+    }
   };
   const back = () => { const id = focusedId(); if (id) focusPane(id); };
 
   return (
     <div className={`agent-slot${open ? ' is-open' : ''}`} style={{ width: open ? width : 0 }}>
       <div className="agent-clip">
-        <aside className={`agent-panel tint-${chat.provider}`} style={{ width }}>
+        <aside className={`agent-panel tint-${chat.provider}`} style={{ width }}
+          onDrop={(e) => {
+            const files = [...e.dataTransfer.files];
+            if (!files.length) return;
+            e.stopPropagation(); e.preventDefault();
+            void attach(files);
+            input.current?.focus();
+          }}>
           {/* The header and the conversation share a faint grid (its own layer, .agent-upper::before) that fades out
               before the box, so it never runs behind what you type. */}
           <div className="agent-upper">
@@ -138,9 +178,10 @@ function Panel({ open }: { open: boolean }) {
               agent's settings, the way Claude Code's own panel in VS Code has them. */}
           <div className="agent-compose">
             <Notice provider={chat.provider} status={status} />
+            <Pictures paths={images} remove={(path) => setImages((prev) => prev.filter((p) => p !== path))} />
             {chat.quote && (
               <div className="agent-chip">
-                <span className="agent-chip-text">{where(chat.quote.path, chat.quote.lines)}: {chat.quote.passage.replace(/\s+/g, ' ').slice(0, 80)}</span>
+                <span className="agent-chip-text">{where(chat.quote.path, chat.quote.lines)}: {chat.quote.passage.trim()}</span>
                 <button className="agent-chip-x" {...tip('Remove')} onClick={() => setQuote(null)}><Icon name="x" size={11} /></button>
               </div>
             )}
@@ -150,6 +191,12 @@ function Panel({ open }: { open: boolean }) {
               <textarea ref={input} className="agent-input" value={draft} rows={1} spellCheck={false}
                 placeholder={chat.turn ? `${providerName(chat.turn.provider)} is working…` : chat.quote ? 'Ask about this passage…' : `Message ${providerName(chat.provider)}`}
                 onChange={(e) => setDraft(e.target.value)}
+                onPaste={(e) => {
+                  const files = imagePaste(e.clipboardData);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  void attach(files);
+                }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); void submit(); }
@@ -160,11 +207,15 @@ function Panel({ open }: { open: boolean }) {
                 <button className={`agent-edit${chat.edit ? ' is-on' : ''}`} aria-pressed={chat.edit}
                   {...tip(chat.edit ? 'Can edit files' : 'Read only')}
                   onClick={() => { setEdit(!chat.edit); input.current?.focus(); }}><Icon name="note" size={12} /><span className="agent-word">Edit</span></button>
-                <ModelMenu provider={chat.provider} label={model} done={() => input.current?.focus()} />
+                {chat.provider === 'claude' && <button className={`agent-toggle agent-all${chat.all ? ' is-on' : ''}`} aria-pressed={!!chat.all}
+                  {...tip(chat.all ? 'Does everything without asking' : 'Asks first')} aria-label="Accept all"
+                  onClick={() => { setAll(!chat.all); input.current?.focus(); }}><Icon name="check" size={12} /><span className="agent-word">Accept all</span></button>}
+                <ModelMenu provider={chat.provider} label={stand ? modelLabel(stand) : model} done={() => input.current?.focus()}
+                  note={stand ? `Safeguards flagged this conversation, so it's on ${modelLabel(stand)}. Pick a model to go back.` : undefined} />
                 <Variants provider={chat.provider} done={() => input.current?.focus()} />
                 {busy
                   ? <button className="agent-send is-stop" {...tip('Stop')} onClick={() => stop()}><Icon name="stop" size={12} /></button>
-                  : <button className="agent-send" disabled={!draft.trim()} {...tip('Send (↩)')} onClick={() => void submit()}><Icon name="send" size={13} /></button>}
+                  : <button className="agent-send" disabled={!ready} {...tip('Send (↩)')} onClick={() => void submit()}><Icon name="send" size={13} /></button>}
               </div>
             </div>
           </div>
@@ -212,6 +263,21 @@ function where(path: string, lines?: [number, number]) {
   return lines ? `${name}, ${lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`}` : name;
 }
 
+function Pictures({ paths, remove }: { paths?: string[]; remove?: (path: string) => void }) {
+  if (!paths?.length) return null;
+  return (
+    <div className="agent-pictures">
+      {paths.map((path, i) => (
+        <div key={path}>
+          <img src={localImageAddress(path)} alt={`Image ${i + 1}`} width={64} height={52} />
+          {remove && <button className="agent-chip-x" aria-label="Remove image"
+            onClick={() => remove(path)}><Icon name="x" size={12} /></button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boolean }) {
   const [editing, setEditing] = useState(false);
   if (m.role === 'user') {
@@ -224,6 +290,7 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
             <div className="agent-quote-text">{m.quote.passage.trim()}</div>
           </div>
         )}
+        <Pictures paths={m.images} />
         <div className="agent-user-text">{m.text}</div>
         <MessageActions m={m} edit={busy ? undefined : () => setEditing(true)} />
       </div>
@@ -234,7 +301,8 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
     <div className={`agent-msg is-agent tint-${m.provider}${m.pending ? ' is-pending' : ''}`}>
       {showName && <div className="agent-name">{providerName(m.provider)}</div>}
       {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} provider={m.provider} />)}
-      {m.pending && !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} id={m.id} />}
+      {m.pending && !items.some((i) => i.kind === 'ask' && !i.answer) && (m.doing ? <Doing provider={m.provider} text={m.doing} />
+        : !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} id={m.id} />)}
       {m.error && <div className="agent-error">{m.error}</div>}
       {!m.pending && <MessageActions m={m} />}
     </div>
@@ -273,6 +341,7 @@ function EditMessage({ m, done }: { m: Msg; done: () => void }) {
   return (
     <div className="agent-msg is-user is-editing">
       {m.quote && <div className="agent-quote"><div className="agent-quote-from">{where(m.quote.path, m.quote.lines)}</div></div>}
+      <Pictures paths={m.images} />
       <textarea ref={ref} className="agent-edit-input" value={text} rows={1} spellCheck={false} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
@@ -347,7 +416,8 @@ function MorphWord({ text }: { text: string }) {
 
 /** What the working line says: one of these, picked for each turn (by its reply's id, so it stays put for the whole
     turn, even if the sidebar is closed and opened again). */
-const WORKING_WORDS = ['thinking', 'slopping', 'scheming', 'uplifting', 'tokenmaxxing', 'cooking', 'yapping', 'vibing', 'bikeshedding',
+const WORKING_WORDS = ['thinking', 'slopping', 'scheming', 'uplifting', 'tokenmaxxing', 'cooking', 'yapping', 'vibing', 'fooming', 'mesa-optimizing', 'paperclipping', 'acausing',
+  'goodharting', 'reward-hacking', 'sandbagging', 'wireheading', 'galaxy-braining', 'shoggothing', 'basilisking', 'sharp-left-turning', 'grokking',
   'yak-shaving', 'hallucinating', 'overfitting', 'glazing', 'confabulating', 'doomscrolling'];
 function workingWord(id: string) {
   let h = 0;
@@ -368,12 +438,24 @@ function Thinking({ provider, id }: { provider: ProviderId; id: string }) {
   );
 }
 
+/** While it works, after its thinking: what it is doing now, in a sentence from the thinking's summary. Each new
+ *  sentence fades in over the last; the whole of it shows, wrapped. */
+function Doing({ provider, text }: { provider: ProviderId; text: string }) {
+  const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
+  return (
+    <div className="agent-thinking agent-doing" role="status" aria-live="polite">
+      <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
+      <span key={text} className="agent-doing-text">{text}</span>
+    </div>
+  );
+}
+
 /** The model button opens a list above it of the chosen agent's models (one row per model: its efforts and fast
     mode are the buttons beside it); the chosen one has a tick. Typing narrows the list; a long list shows its first
     SHORT models and a row for the rest. Arrows move, Enter picks, Esc or a click elsewhere closes it. ⇧⇥ in
     the box still steps through the current agent's models without opening it. */
 const SHORT = 20;
-function ModelMenu({ provider, label, done }: { provider: ProviderId; label: string; done: () => void }) {
+function ModelMenu({ provider, label, done, note }: { provider: ProviderId; label: string; done: () => void; note?: string }) {
   const [open, setOpenMenu] = useState(false);
   const [hot, setHot] = useState(0);
   const [q, setQ] = useState('');
@@ -416,8 +498,8 @@ function ModelMenu({ provider, label, done }: { provider: ProviderId; label: str
   let n = -1;
   return (
     <div className="agent-model-wrap" ref={box}>
-      <button className={`agent-model${open ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={open}
-        {...(open ? {} : tip(`Model (⇧⇥ next)`))}
+      <button className={`agent-model${open ? ' is-open' : ''}${note ? ' is-fallback' : ''}`} aria-haspopup="listbox" aria-expanded={open}
+        {...(open ? {} : tip(note ?? `Model (⇧⇥ next)`))}
         onClick={() => { if (open) { setOpenMenu(false); done(); } else setOpenMenu(true); }}>
         <span className="agent-model-name">{shortModelName(label)}</span><Icon name="chevron" size={10} />
       </button>
@@ -509,7 +591,42 @@ function ToolView({ it, provider }: { it: Extract<Item, { kind: 'tool' }>; provi
   );
 }
 
+/** A question the agent is waiting on, with exactly what it wants to do. Once allowed it goes (the step it was for is
+ *  already listed above it); a no stays, as one line. */
+function AskView({ it }: { it: Ask }) {
+  if (it.answer === 'no') return <div className="agent-tool is-no"><span className="agent-tool-mark"><Icon name="x" size={11} /></span><span className="agent-tool-name">Not allowed</span><span className="agent-tool-detail">{it.title}</span></div>;
+  if (it.answer) return null;
+  return (
+    <div className="agent-ask" role="group" aria-label={it.title}>
+      <div className="agent-ask-title">{it.title}</div>
+      {it.detail && <div className="agent-ask-detail">{it.detail}</div>}
+      <div className="agent-edit-bar">
+        <button className="agent-edit-btn" onClick={() => answer(it, 'no')}>No</button>
+        {it.rule && <button className="agent-edit-btn" {...tip(it.scope && it.scope.length < 160 ? it.scope : 'Do not ask again in this conversation')} aria-label="Allow for this chat" onClick={() => answer(it, 'chat')}>Allow for this chat</button>}
+        <button className="agent-edit-btn is-send" onClick={() => answer(it, 'once')}>Allow</button>
+      </div>
+    </div>
+  );
+}
+
+/** What happened to the reply: a safeguard flagged it. Says which model answered, or that none could and what the
+ *  next message does, with a way to start again. */
+function NoteView({ it }: { it: Note }) {
+  return (
+    <div className="agent-note" role="note">
+      <span className="agent-note-mark"><Icon name="flag" size={12} /></span>
+      <div>
+        <div>{it.text}</div>
+        {it.detail && <div className="agent-note-detail"><Markdown text={it.detail} /></div>}
+        {it.fresh && <button className="agent-edit-btn agent-note-go" onClick={() => newChat()}>New conversation</button>}
+      </div>
+    </div>
+  );
+}
+
 function ItemView({ it, live, provider }: { it: Item; live: boolean; provider: ProviderId }) {
+  if (it.kind === 'ask') return <AskView it={it} />;
+  if (it.kind === 'note') return <NoteView it={it} />;
   if (it.kind === 'tool') return <ToolView it={it} provider={provider} />;
   return <Markdown text={it.text} live={live} />;
 }
