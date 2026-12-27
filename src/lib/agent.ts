@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { api, dirname, tildify } from './api';
 import { resumed } from './handoff';
 import { message as passageMessage } from './ask';
+import { remember, seedPast } from './prompts';
 import { projectRoot, showing, startDir, useStore } from './store';
 
 export type ProviderId = 'claude' | 'codex' | 'antigravity' | 'cursor';
@@ -33,6 +34,8 @@ export interface Msg {
   text?: string; quote?: Quote; images?: string[];
   /** What the agent said and did, in order (agent messages). */
   items?: Item[]; error?: string; pending?: boolean;
+  /** You stopped it before it was done. */
+  stopped?: boolean;
   /** While it works: what the agent is doing, from its thinking. */
   doing?: string;
   /** A safeguard refused this exchange, so it is left out when the conversation is handed to an agent again. */
@@ -64,15 +67,19 @@ interface Chat {
   sessions: Partial<Record<ProviderId, { id: string; seen: number }>>;
   /** The turn running, if any. */
   /** The reply being written. `stale`: a message was deleted or edited meanwhile, so its session must not be kept. */
-  turn: { id: string; msg: string; provider: ProviderId; session?: string; stale?: boolean; model?: string; refused?: boolean } | null;
+  turn: { id: string; msg: string; provider: ProviderId; session?: string; stale?: boolean; model?: string; refused?: boolean; /** Stop was pressed. */ stopped?: boolean } | null;
   status: Partial<Record<ProviderId, Status>>;
   /** A passage waiting to go with the next message (asked about from a note with the sidebar's box). */
   quote: Quote | null;
+  /** Messages sent while a reply was being written. They wait under it and go together, as one turn, when it ends. */
+  queued?: Msg[];
 }
 
 const KEY = 'astrolabe.agentChat';
 /** A reply's items once nothing can answer its questions any more: those left open count as no. */
 const closed = (items?: Item[]) => items?.map((i) => (i.kind === 'ask' && !i.answer ? { ...i, answer: 'no' as const } : i));
+/** How a reply that was stopped can end: killed by the signal, or (Claude Code) exiting on it with 128 + 15. */
+const STOPPED = /^(Stopped\.|\S+ exited with code 143\.)$/;
 /** Until one is chosen here, the agent last started in a terminal (ask.ts keeps track of it). */
 function fromLast(): ProviderId {
   let name = '';
@@ -91,18 +98,23 @@ function load(): Chat {
     const was = chat.models?.claude;
     const full: Record<string, string> = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
     if (was && full[was]) chat.models = { ...chat.models, claude: full[was] };
+    // Stopped replies were once kept as errors.
+    chat.messages = chat.messages.map((m) => (m.error && STOPPED.test(m.error) ? { ...m, error: undefined, stopped: true } : m));
     // A turn still running survives a reload in place (the program keeps going in the main process). After a
     // relaunch it has gone.
     if (chat.turn && !resumed()) {
       chat.messages = chat.messages.map((m) => (m.id === chat.turn!.msg ? { ...m, pending: false, doing: undefined, items: closed(m.items), error: m.error ?? 'Interrupted when Astrolabe closed.' } : m));
       chat.turn = null;
     }
+    // Messages that were waiting on that turn go now.
+    if (!chat.turn && chat.queued?.length) setTimeout(() => { const q = C().queued ?? []; if (!C().turn && q.length) { set({ queued: [] }); void start(q); } }, 0);
     return chat;
   } catch { return base; }
 }
 
 export const useChat = create<Chat>(() => load());
 const C = () => useChat.getState();
+seedPast(C().messages.flatMap((m) => (m.role === 'user' && m.text ? [m.text] : [])));
 const set = (patch: Partial<Chat> | ((c: Chat) => Partial<Chat>)) => useChat.setState(patch as any);
 
 // Saved as it changes (a moment after, so streaming text is not written on every piece).
@@ -148,10 +160,27 @@ export function cycleProvider(step = 1) {
   const i = PROVIDERS.findIndex((p) => p.id === C().provider);
   setProvider(PROVIDERS[(i + step + PROVIDERS.length) % PROVIDERS.length].id);
 }
-/** The models a provider offers, once it has been checked (none before). */
-const NONE: Model[] = [];
+/** The models a provider offers. Until it has been checked this session, those it offered last time (kept here), so
+ *  the menu names a model from the start; on a first run ever, its newest by family or its own default. */
+const LISTED = 'astrolabe.agentModels';
+const EFFORT_SET = ['low', 'medium', 'high', 'xhigh', 'max'];
+const FIRST_RUN: Record<ProviderId, Model[]> = {
+  claude: ['opus', 'fable', 'sonnet', 'haiku'].map((id) => ({ id, name: `Claude ${id[0].toUpperCase()}${id.slice(1)}`, efforts: EFFORT_SET, defaultEffort: 'high' })),
+  codex: [{ id: '', name: 'Default' }],
+  cursor: [{ id: 'auto', name: 'Auto' }],
+  antigravity: [{ id: '', name: 'Default' }],
+};
+let listed: Partial<Record<ProviderId, Model[]>> = {};
+try { listed = JSON.parse(localStorage.getItem(LISTED) ?? '{}') ?? {}; } catch { /* none kept */ }
+function keepListed(provider: ProviderId, models?: Model[]) {
+  // Only a real list: not the program's own pick standing in for one it could not give.
+  if (!models?.length || models.every((m) => !m.id)) return;
+  listed = { ...listed, [provider]: models };
+  try { localStorage.setItem(LISTED, JSON.stringify(listed)); } catch { /* full */ }
+}
 export function modelsOf(provider: ProviderId): Model[] {
-  return C().status[provider]?.models ?? NONE;
+  const now = C().status[provider]?.models;
+  return now?.length ? now : listed[provider]?.length ? listed[provider]! : FIRST_RUN[provider] ?? [];
 }
 
 // ---------- models, their efforts, fast mode and thinking ----------
@@ -214,7 +243,7 @@ export function chosenOf(provider: ProviderId) {
   const groups = groupsOf(provider);
   const g = groups.find((x) => x.variants.some((v) => v.id === id));
   // Nothing picked yet (or a pick no longer listed): the first model, at its own effort.
-  if (!g && !groups.length) return { group: { key: id, name: '…', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
+  if (!g && !groups.length) return { group: { key: id, name: id || 'Default', variants: [{ id, effort: '', fast: false }] }, variant: { id, effort: '', fast: false } };
   const group = g ?? groups[0];
   if (IN_ID.includes(provider)) return { group, variant: group.variants.find((v) => v.id === id) ?? variantFor(group, '', false, false) };
   const model = modelsOf(provider).find((m) => m.id === group.key);
@@ -310,7 +339,7 @@ export function setQuote(quote: Quote | null) { set({ quote }); }
 export function newChat() {
   window.dispatchEvent(new Event('agent:new'));
   stop();
-  set({ messages: [], sessions: {}, turn: null, quote: null, allowed: [], fallback: undefined });
+  set({ messages: [], sessions: {}, turn: null, quote: null, allowed: [], fallback: undefined, queued: [] });
 }
 
 /** Asks the provider's program whether it is installed and signed in. Answers are kept for five minutes. */
@@ -319,6 +348,7 @@ export async function verify(provider: ProviderId, force = false) {
   if (!force && was && (was.checking || Date.now() - was.at < (was.signedIn === false || !was.installed ? 5_000 : 5 * 60_000))) return;
   set((c) => ({ status: { ...c.status, [provider]: { ...(was ?? { installed: true, signedIn: null, login: '', install: '' }), checking: true, at: Date.now() } } }));
   const got = await api.agent?.check(provider).catch(() => null);
+  keepListed(provider, got?.models);
   set((c) => ({ status: { ...c.status, [provider]: got ? { ...got, at: Date.now() } : { installed: true, signedIn: null, login: '', install: '', at: Date.now() } } }));
 }
 
@@ -342,7 +372,7 @@ function fileInFront() {
 function plain(m: Msg) {
   if (m.flagged) return '';
   if (m.role === 'user') return m.quote ? passageMessage(m.text ?? '', m.quote.passage, m.quote.path, m.quote.lines) : m.text ?? '';
-  return (m.items ?? []).map((i) => (i.kind === 'text' ? i.text : i.kind === 'ask' ? (i.answer === 'no' ? `[not allowed: ${i.title}]` : '') : i.kind === 'note' ? '' : `[used ${i.name}${i.detail ? `: ${i.detail}` : ''}]`)).join('\n').trim() || (m.error ? `[error: ${m.error}]` : '');
+  return (m.items ?? []).map((i) => (i.kind === 'text' ? i.text : i.kind === 'ask' ? (i.answer === 'no' ? `[not allowed: ${i.title}]` : '') : i.kind === 'note' ? '' : `[used ${i.name}${i.detail ? `: ${i.detail}` : ''}]`)).concat(m.stopped ? '[the user stopped this reply here]' : []).join('\n').trim() || (m.error ? `[error: ${m.error}]` : '');
 }
 
 /** What is sent for a new user message: the conversation this provider has not seen, then the message. */
@@ -376,21 +406,38 @@ function canSendImages(images?: string[]) {
   return false;
 }
 
+/** Sends a message. While a reply is being written it waits under it (`queued`) and goes when that reply ends. */
 export async function send(text: string, quote: Quote | null = C().quote, images?: string[]) {
   const c = C();
-  if (c.turn || (!text.trim() && !images?.length) || !canSendImages(images)) return false;
+  if ((!text.trim() && !images?.length) || !canSendImages(images)) return false;
   if (!api.agent) { useStore.getState().showToast('Relaunch Astrolabe to use the AI sidebar'); return false; }
+  remember(text);
+  const user: Msg = { id: newId(), role: 'user', provider: c.provider, text: text.trim(), images, quote: quote ?? undefined };
+  if (c.turn) { set({ queued: [...(c.queued ?? []), user], quote: null, open: true }); return true; }
+  return start([user]);
+}
+/** Takes a waiting message back out, unsent. */
+export function unqueue(id: string) { set((c) => ({ queued: (c.queued ?? []).filter((m) => m.id !== id) })); }
+
+/** Starts a turn for one message, or for several that waited on the last reply: each shows as its own, and the agent
+ *  is given them as one message, in order. They go to the agent picked now. */
+async function start(users: Msg[]) {
+  const c = C();
   const provider = c.provider;
-  const user: Msg = { id: newId(), role: 'user', provider, text: text.trim(), images, quote: quote ?? undefined };
+  users = users.map((u) => ({ ...u, provider }));
+  const pictures = users.flatMap((u) => u.images ?? []);
+  const user: Msg = users.length === 1 ? users[0]
+    : { ...users[0], text: users.map((u) => u.text).filter(Boolean).join('\n\n'), images: pictures.length ? pictures : undefined, quote: users.find((u) => u.quote)?.quote };
   const reply: Msg = { id: newId(), role: 'agent', provider, items: [], pending: true };
   const prompt = promptFor(provider, user, c.messages);
   const turnId = newId();
   const session = c.sessions[provider]?.id;
   const stand = fallbackOf(provider);
   const model = stand ?? (chosenOf(provider).variant.id || undefined);
-  set({ messages: [...c.messages, user, reply], quote: null, turn: { id: turnId, msg: reply.id, provider, session, model }, open: true });
+  set({ messages: [...c.messages, ...users, reply], turn: { id: turnId, msg: reply.id, provider, session, model }, open: true });
+  const images = user.images;
   // On a stand-in model, no fast mode: it may not have one.
-  const ok = await api.agent.send(turnId, { provider, prompt, images, cwd: workDir(), session, edit: c.edit, model, ...flagsFor(provider), ...(stand ? { fast: false } : {}), allowed: c.allowed ?? [], all: provider === 'claude' && !!c.all }).catch(() => false);
+  const ok = await api.agent!.send(turnId, { provider, prompt, images, cwd: workDir(), session, edit: c.edit, model, ...flagsFor(provider), ...(stand ? { fast: false } : {}), allowed: c.allowed ?? [], all: provider === 'claude' && !!c.all }).catch(() => false);
   if (!ok) finish(turnId, images?.length ? 'Could not start the agent with these images. Check that they are still available.' : 'Could not start the agent.');
   return true;
 }
@@ -415,15 +462,17 @@ export function deleteMessage(id: string) {
 }
 
 /** Sends an earlier message of yours again, changed: it and everything after it go, and the new words are sent in
- *  its place (with its passage, if it had one) to the agent picked now. */
+ *  its place (with its passage, if it had one) to the agent picked now. A reply being written is one of those after
+ *  it, so it is stopped. */
 export async function resend(id: string, text: string) {
   const c = C();
   const at = c.messages.findIndex((m) => m.id === id);
-  if (c.turn || at < 0 || !text.trim()) return false;
+  if (at < 0 || !text.trim()) return false;
   const { images, quote } = c.messages[at];
   if (!canSendImages(images)) return false;
+  stop();
   forget();
-  set({ messages: c.messages.slice(0, at) });
+  set({ messages: c.messages.slice(0, at), turn: null });
   return send(text, quote ?? null, images);
 }
 
@@ -441,7 +490,9 @@ function settle(msg: string, id: string, how: Ask['answer']) {
 
 export function stop() {
   const t = C().turn;
-  if (t) api.agent?.stop(t.id);
+  if (!t) return;
+  set({ turn: { ...t, stopped: true } });
+  api.agent?.stop(t.id);
 }
 
 function note(msgId: string, n: Note) {
@@ -455,9 +506,12 @@ function update(msgId: string, fn: (m: Msg) => Msg) {
 function finish(turnId: string, error?: string) {
   const t = C().turn;
   if (!t || t.id !== turnId) return;
+  // Stopped: whatever its program said on the way out is not an error.
+  const stopped = t.stopped || STOPPED.test(error ?? '') || undefined;
+  if (stopped) error = undefined;
   // A reply that ends with nothing in it says so, rather than leaving an empty space.
-  update(t.msg, (m) => ({ ...m, pending: false, doing: undefined, items: closed(m.items),
-    error: (error && !(error === 'Stopped.' && m.items?.length) ? error : m.items?.length ? undefined : error) ?? (m.items?.length ? undefined : `${providerName(m.provider)} stopped without replying.`) }));
+  update(t.msg, (m) => ({ ...m, pending: false, doing: undefined, items: closed(m.items), stopped,
+    error: error ?? (stopped || m.items?.length ? undefined : `${providerName(m.provider)} stopped without replying.`) }));
   set((c) => {
     const sessions = { ...c.sessions };
     // The provider has now seen everything up to its reply, so the next message needs no catching up.
@@ -467,6 +521,9 @@ function finish(turnId: string, error?: string) {
     if (t.refused) delete sessions[t.provider];
     return { turn: null, sessions };
   });
+  // What was sent meanwhile goes now (also after Stop: stopping a reply is how to have them answered at once).
+  const waiting = C().queued ?? [];
+  if (waiting.length) { set({ queued: [] }); void start(waiting); }
   if (error && /log ?in|sign ?in|auth|credential|unauthori[sz]ed|401/i.test(error)) void verify(t.provider, true);
 }
 

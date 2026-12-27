@@ -121,7 +121,7 @@ export default async function ({ page, run, work, shot }) {
     await page.keyboard.press('Escape'); await at(200);
     await page.evaluate(() => window.__chat.setState({ provider: 'claude' })); await at(200);
   } else check('Cursor lists effort variants to test with', false, JSON.stringify(cur));
-  const ph = await page.evaluate(() => getComputedStyle(document.querySelector('.agent-input'), '::placeholder').color);
+  const ph = await page.evaluate(() => getComputedStyle(document.querySelector('.agent-input'), '::before').color);
   check('the placeholder is fainter', /\/ 0\.55\)|, 0\.55\)/.test(ph), ph);
   await page.click('.agent-model'); await at(200); await page.mouse.click(clip.x + clip.width / 2, clip.y + 18); await at(200);
   check('a click elsewhere closes it', !(await page.evaluate(() => !!document.querySelector('.agent-menu'))));

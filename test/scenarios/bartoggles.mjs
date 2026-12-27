@@ -32,9 +32,9 @@ export default async function ({ app, page, work, shot }) {
   // From the sidebar's own box: shut from there, then both keys with it open.
   await page.keyboard.press('Meta+r'); await wait(500);
   say((await bars()).right, 'sidebar open to type in');
-  await page.locator('.agent-panel textarea').first().click();
+  await page.locator('.agent-panel .agent-input').first().click();
   await page.keyboard.press('Meta+l'); await wait(300); await page.keyboard.press('Meta+l'); await wait(300);
-  await page.locator('.agent-panel textarea').first().click();
+  await page.locator('.agent-panel .agent-input').first().click();
   await page.keyboard.press('Meta+r'); await wait(450);
   say(!(await bars()).right, 'sidebar box: Meta+r closes it');
 

@@ -71,6 +71,13 @@ body.is-resizing .pane, body.is-resizing .sidebar-slot, body.is-resizing .sideba
    (the terminals and the code editor do their own: lightBoost and codeWeight in src/lib/store.ts). */
 :root { --heavier: 0; }
 html[data-theme="light"] { --heavier: 200; }
+/* Except in notes: a heavier weight of a proportional font is also wider, so lines would break in other places and
+   the text would move when the theme changes. A note's words keep their weight and get a thin outline in their own
+   colour instead, which thickens them as much without changing any letter's width. (Set on each element, so it is in
+   step with that element's size.) */
+html[data-theme="light"] .markdown { --heavier: 0; }
+html[data-theme="light"] :is(.markdown, .markdown *) { -webkit-text-stroke: 0.036em currentColor; }
+html[data-theme="light"] .markdown :is(.rich-arrow, .rich-arrow *) { -webkit-text-stroke-width: 0; } /* (its character is unseen) */
 /* What you type is semibold already, so its font runs out of weights first: a hairline outline does the rest. */
 html[data-theme="light"] .cmd-input { -webkit-text-stroke-width: 0.15px; }
 :root { --side-bg: var(--bg-deep); }
@@ -791,6 +798,11 @@ body.is-resizing .markdown, body.is-resizing .markdown * { cursor: col-resize; }
 /* While the note has the keyboard its selection is drawn (richSelection.ts), a box for each line behind the words, so the corners that stick out can be slightly rounded; the browser's own highlight is then left clear, except in code, whose own background would hide the drawn one. */
 .rich-sel { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .rich-sel > div { position: absolute; background: var(--selection); }
+/* The same in the AI sidebar's boxes (lineBox.ts): a layer just behind the box, the size of it. */
+.line-sel { position: absolute; z-index: 0; overflow: hidden; pointer-events: none; }
+.line-sel > div { position: absolute; background: var(--selection); }
+:is(.agent-input, .agent-edit-input).has-sel ::selection, :is(.agent-input, .agent-edit-input).has-sel::selection { background: transparent; }
+:is(.agent-input, .agent-edit-input) { position: relative; z-index: 1; }
 .markdown .milkdown .rich { position: relative; z-index: 1; }
 .milkdown.has-selection .rich ::selection, .milkdown.has-selection .rich::selection { background: transparent; }
 .milkdown.has-selection .rich :is(pre, code)::selection, .milkdown.has-selection .rich :is(pre, code) ::selection { background: var(--selection); }
@@ -1149,7 +1161,7 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-act { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--faint); transition: color 0.15s, background-color 0.15s; }
 .agent-act:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 /* One of your messages being changed in place. */
-.agent-edit-input { display: block; width: 100%; min-height: 1.4em; max-height: 40vh; padding: 0; border: 0; outline: 0; resize: none; overflow-y: auto; background: transparent; color: var(--text); font: inherit; line-height: inherit; }
+.agent-edit-input { display: block; width: 100%; min-height: 1.4em; max-height: 40vh; padding: 0; border: 0; outline: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; background: transparent; color: var(--text); font: inherit; line-height: inherit; }
 .agent-msg.is-editing { box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--glass-edge)); }
 .agent-edit-bar { display: flex; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .agent-edit-btn { padding: 2px 8px; border-radius: 5px; color: var(--dim); font-size: 11px; }
@@ -1158,12 +1170,16 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-edit-btn.is-send:disabled { opacity: 0.4; }
 .agent-msg.is-user { padding: 7px 11px; border-radius: 9px; background: var(--glass-fill); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4);
   box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px var(--glass-edge); }
-.agent-user-text { white-space: pre-wrap; }
+.agent-user-text { white-space: pre-wrap; cursor: text; }
+/* A list in what you wrote: each item hangs from its marker, a step in per level. */
+.agent-li { display: flex; gap: 0.45em; margin-left: calc(var(--depth) * 1.3em); }
+.agent-li-mark { flex: none; min-width: 0.8em; color: var(--dim); font-variant-numeric: tabular-nums; }
+.agent-li-text { flex: 1; min-width: 0; }
 .agent-quote { margin: 1px 0 7px; padding: 0 0 0 9px; border-left: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); color: var(--dim); }
 .agent-quote-from { font-size: 11px; color: var(--faint); margin-bottom: 2px; }
 .agent-quote-text { white-space: pre-wrap; }
 .agent-name { font-size: 11px; color: var(--faint); margin-bottom: 3px; letter-spacing: 0.02em; }
-.agent-tool { display: flex; gap: 7px; align-items: baseline; margin: 3px 0; font: calc(500 + var(--heavier)) 11px/1.5 var(--mono); color: var(--faint); min-width: 0; }
+.agent-tool { display: flex; gap: 7px; align-items: baseline; margin: 3px 0; font: calc(500 + var(--heavier)) 9.5px/1.5 var(--mono); color: var(--faint); min-width: 0; }
 /* A run of tool steps stands apart from the reply's text above and below it. */
 .agent-tool + .agent-md, .agent-md + .agent-tool { margin-top: 12px; }
 /* What the step worked on, greyed: the file's language, the shell, or (for a subagent) the agent's logo. */
@@ -1176,11 +1192,20 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-ask-detail { margin-top: 5px; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: calc(500 + var(--heavier)) 11px/1.5 var(--mono); color: var(--dim); }
 .agent-ask .agent-edit-bar { flex-wrap: wrap; margin-top: 9px; }
 /* What the agent is doing, from its thinking: the whole sentence, wrapped, beside the beating logo. */
-.agent-doing { align-items: flex-start; }
-.agent-doing .agent-thinking-logo { margin-top: 0.22em; }
-.agent-doing-text { color: var(--dim); font-style: italic; animation: ag-doing 0.3s ease both; }
+/* Under the working word: the newest sentence of its thinking, greyed, with dots that keep going. */
+.agent-working { padding: 4px 0; }
+.agent-working > .agent-thinking { padding: 0; }
+.agent-doing { margin: 3px 0 0 22px; color: var(--faint); font-size: 0.93em; font-style: italic; animation: ag-doing 0.3s ease both; }
+.agent-dots { margin-left: 1px; }
+.agent-dots i { font-style: inherit; }
+/* One wave over the whole line, dots and all (DoingLine): each letter's turn comes after the one before it, every 1.4s. */
+.agent-wave { animation: ag-wave 1.4s linear infinite both; }
+@keyframes ag-wave {
+  0%, 16%, 100% { color: var(--faint); -webkit-text-stroke: 0 transparent; }
+  5% { color: var(--text); -webkit-text-stroke: 0.4px currentColor; }
+}
 @keyframes ag-doing { from { opacity: 0; transform: translateY(2px); } }
-@media (prefers-reduced-motion: reduce) { .agent-doing-text { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-doing, .agent-wave { animation: none; } }
 /* A safeguard flagged the reply: an amber mark and plain words, with a way to start again. */
 .agent-note { display: flex; gap: 8px; margin: 8px 0; padding: 7px 10px; border-radius: 7px; color: var(--text); font-size: 12px;
   background: color-mix(in srgb, #E5A54B 9%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, #E5A54B 75%, transparent); }
@@ -1191,6 +1216,14 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-model.is-fallback { color: #E5A54B; }
 .agent-tool-detail { min-width: 0; overflow-wrap: anywhere; } /* all of it, wrapped */
 .agent-error { margin-top: 4px; color: #E5716A; white-space: pre-wrap; font-size: 12px; }
+/* You stopped the reply: said quietly, in the notes' serif. */
+/* A message waiting for the reply above to end. */
+.agent-msg.is-queued { opacity: 0.6; }
+.agent-msg.is-queued .agent-user-text { cursor: default; }
+.agent-queued { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 4px; color: var(--faint); font: italic 400 12px/1.4 "Literata Variable", Georgia, serif; }
+.agent-queued button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--faint); cursor: pointer; }
+.agent-queued button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.agent-stopped { margin-top: 6px; color: var(--faint); font: italic 400 12.5px/1.5 "Literata Variable", Georgia, serif; }
 /* Each agent's own colours, for what moves while it works (--ag-1 is its main one). Cursor's mark is plain, so its
    colours are the theme's text greys and read on light themes too. */
 .tint-claude { --ag-1: #D97757; --ag-2: #F4B08E; --ag-3: #C15F3C; --ag-4: #F4B08E; }
@@ -1209,8 +1242,8 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-morph-box { display: inline-block; text-align: center; transition: width 0.12s var(--ease-out); }
 .agent-morph-ch { display: inline-block; animation: ag-glyph 0.5s var(--ease-out); }
 @keyframes ag-beat { 0%, 44%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 transparent); }
-  12% { transform: scale(1.14); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ag-1) 65%, transparent)); }
-  22% { transform: scale(1.01); } 31% { transform: scale(1.09); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ag-1) 45%, transparent)); } }
+  12% { transform: scale(1.32); filter: drop-shadow(0 0 7px color-mix(in srgb, var(--ag-1) 80%, transparent)); }
+  22% { transform: scale(1.03); } 31% { transform: scale(1.2); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ag-1) 60%, transparent)); } }
 @keyframes ag-glyph { from { color: var(--ag-1); transform: translateY(-1.5px) scale(1.08); opacity: 0.55; } 45% { color: var(--ag-1); } }
 /* A reply's characters, as they stream in: each fades up, one after another, very fast. */
 .agent-w { animation: ag-char 0.14s ease-out both; }
@@ -1221,6 +1254,11 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-md p, .agent-md ul, .agent-md ol, .agent-md pre, .agent-md blockquote, .agent-md table { margin: 0 0 0.6em; }
 .agent-md ul, .agent-md ol { padding-left: 1.4em; }
 .agent-md li { margin: 0.15em 0; }
+/* Numbered lists count 1. a. i. by level, as in a note. */
+.agent-md ol { list-style-type: decimal; }
+.agent-md :is(ol, ul) ol { list-style-type: lower-alpha; }
+.agent-md :is(ol, ul) :is(ol, ul) ol { list-style-type: lower-roman; }
+.agent-md li::marker { color: var(--dim); }
 .agent-md h1, .agent-md h2, .agent-md h3, .agent-md h4 { font-size: 1.08em; font-weight: calc(650 + var(--heavier)); margin: 0.9em 0 0.4em; }
 /* The sidebar's sans stops at 700, which is what its plain text is on a light theme: bold gets a thin outline to stay bolder. */
 html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-text-stroke-width: 0.25px; letter-spacing: 0.01em; }
@@ -1254,10 +1292,12 @@ html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-tex
 .agent-field.is-busy { border-color: color-mix(in srgb, var(--ag-1) 18%, var(--glass-edge)); box-shadow: inset 0 1px 0 var(--glass-shine), 0 10px 26px -16px var(--glass-drop), 0 0 22px -8px color-mix(in srgb, var(--ag-1) 55%, transparent); }
 .agent-field.is-busy::before { opacity: 1; animation: ag-spin 4.2s linear infinite; }
 .agent-field:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-.agent-input { flex: none; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon); }
+/* The box is an editable div of lines (lineBox.ts), growing with what is typed up to a third of the window. */
+.agent-input { position: relative; flex: none; min-width: 0; min-height: calc(1.55em + 4px); max-height: max(80px, 33.3vh); overflow-y: auto; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon);
+  white-space: pre-wrap; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; }
 .agent-field.has-caret .agent-input { caret-color: transparent; }
 .agent-field > .rich-caret { background: var(--neon); }
-.agent-input::placeholder { color: color-mix(in srgb, var(--faint) 55%, transparent); }
+.agent-input.is-empty::before { content: attr(data-placeholder); position: absolute; top: 2px; left: 0; right: 0; pointer-events: none; color: color-mix(in srgb, var(--faint) 55%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Under the text, inside the same box: Edit and the model on the left, send on the right. */
 .agent-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: -5px; font-size: 11px; color: var(--faint); }
 .agent-edit, .agent-model { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }

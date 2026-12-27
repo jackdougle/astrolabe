@@ -33,7 +33,7 @@ export default async function ({ page, cfg, shot }) {
     await page.waitForFunction(() => document.querySelector('.agent-compose img')?.naturalWidth > 0);
   };
   const send = async (text) => {
-    assert.equal(await input.inputValue(), '');
+    assert.equal(await input.evaluate((el) => el.value), '');
     await input.fill(text);
     await input.press('Enter');
     await page.waitForFunction(() => !window.__chat.getState().turn && !document.querySelector('.agent-compose img'));

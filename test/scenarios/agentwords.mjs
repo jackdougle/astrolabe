@@ -58,8 +58,8 @@ export default async function ({ page, run, work, shot }) {
   // Codex is working; picking Claude's logo must not make the box say Claude is working.
   await page.evaluate(() => window.__chat.setState({ provider: 'codex', turn: { id: 't', msg: 'b', provider: 'codex' } }));
   await page.evaluate(() => document.querySelectorAll('.agent-provider')[0]?.click()); await at(300);
-  const box = await page.evaluate(() => { const f = document.querySelector('.agent-field'); return { picked: window.__chat.getState().provider, ph: document.querySelector('.agent-input')?.placeholder, tint: [...f.classList].find((c) => c.startsWith('tint-')) }; });
-  check('box names the agent that is working', box.picked === 'claude' && /^Codex/.test(box.ph) && box.tint === 'tint-codex', JSON.stringify(box));
+  const box = await page.evaluate(() => { const f = document.querySelector('.agent-field'); return { picked: window.__chat.getState().provider, ph: document.querySelector('.agent-input')?.dataset.placeholder, tint: [...f.classList].find((c) => c.startsWith('tint-')) }; });
+  check('box names the agent that is working', box.picked === 'claude' && /Codex$/.test(box.ph) && box.tint === 'tint-codex', JSON.stringify(box));
   await page.evaluate(() => window.__chat.setState({ turn: null }));
   console.log(`${checks.filter(Boolean).length}/${checks.length} checks passed`);
 }

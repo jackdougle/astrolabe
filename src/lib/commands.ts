@@ -21,6 +21,8 @@ export interface Command { id: string; title: string; keys?: string[]; run: () =
 const S = () => useStore.getState();
 const agentChat = () => useChat.getState();
 const term = () => { const p = activePane(); return p?.kind === 'terminal' ? p : null; };
+/** The keyboard is in the AI sidebar (whose boxes keep their own text keys, ⌘↑ and ⌘↓ among them). */
+const inSidebar = () => !!(document.activeElement as HTMLElement | null)?.closest?.('.agent-panel');
 const editor = () => { const p = activePane(); return p?.kind === 'editor' ? p : null; };
 /** How many changes made from outside are waiting in the file the keyboard is in. */
 const changesHere = () => { const e = editor(); return e?.active ? waiting(fileEntry(e.active)?.model) : 0; };
@@ -468,7 +470,7 @@ export const commands: Command[] = [
     title: delta < 0 ? 'Go back after following a file link' : 'Go forward to the linked file',
     keys: [delta < 0 ? 'cmd+arrowleft' : 'cmd+arrowright'],
     when: () => { const pane = editor(); return !!pane && !!linkStep(pane, delta); },
-    keyWhen: { [delta < 0 ? 'cmd+arrowleft' : 'cmd+arrowright']: () => inRaw() || !document.activeElement?.matches('input, textarea, .rich-title') },
+    keyWhen: { [delta < 0 ? 'cmd+arrowleft' : 'cmd+arrowright']: () => inRaw() || !document.activeElement?.matches('input, textarea, .rich-title, [contenteditable="plaintext-only"]') },
     run: () => { S().stepLink(delta); refocus(); },
   })),
   // Obsidian's key for its graph.
@@ -523,8 +525,8 @@ export const commands: Command[] = [
   { id: 'term.clear', title: 'Clear terminal', keys: ['cmd+k'], when: () => !!term(), run: () => { getSession(term()!.id)?.clear(); } },
   // One bar for all three: a terminal, a file shown as text, a rendered note (find.ts). Pressed again, it closes.
   { id: 'find', title: 'Find', keys: ['cmd+f'], when: () => !!activePane(), run: () => bus.emit('find.toggle', activePane()!.id) },
-  { id: 'term.blockPrev', title: 'Select previous block', keys: ['cmd+arrowup'], when: () => !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(-1) },
-  { id: 'term.blockNext', title: 'Select next block', keys: ['cmd+arrowdown'], when: () => !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(1) },
+  { id: 'term.blockPrev', title: 'Select previous block', keys: ['cmd+arrowup'], when: () => !inSidebar() && !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(-1) },
+  { id: 'term.blockNext', title: 'Select next block', keys: ['cmd+arrowdown'], when: () => !inSidebar() && !!term() && term()!.atPrompt, run: () => getSession(term()!.id)?.selectRelative(1) },
   { id: 'term.copyOutput', title: 'Copy block output', keys: ['cmd+shift+c'], when: () => !!term(), run: () => {
     const s = getSession(term()!.id);
     const b = s?.selected ?? s?.blocks.filter((x) => x.end).at(-1);

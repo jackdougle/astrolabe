@@ -7,8 +7,7 @@ import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 
-interface Box { left: number; top: number; right: number; bottom: number; above?: Box; below?: Box }
-const RADIUS = 3;
+import { joinLines, paint, type Box } from './selectionShape';
 
 /** One box for each line of text the selection covers, in window coordinates, top to bottom. */
 function lineBoxes(view: EditorView): Box[] {
@@ -47,34 +46,7 @@ function lineBoxes(view: EditorView): Box[] {
     piece.setEnd(text, text === range.endContainer ? range.endOffset : text.length);
     for (const r of piece.getClientRects()) add(wide ? { left: Math.max(r.left, wide.left), right: Math.min(r.right, wide.right), top: r.top, bottom: r.bottom } : r);
   }
-  // Pieces on one line (plain words, bold ones, a link) become that line's box.
-  found.sort((a, b) => a.top - b.top || a.left - b.left);
-  const lines: Box[] = [];
-  for (const r of found) {
-    const line = lines[lines.length - 1];
-    const mid = (r.top + r.bottom) / 2;
-    if (line && mid > line.top && mid < line.bottom) {
-      line.left = Math.min(line.left, r.left); line.right = Math.max(line.right, r.right);
-      line.top = Math.min(line.top, r.top); line.bottom = Math.max(line.bottom, r.bottom);
-    } else lines.push(r);
-  }
-  // A little room around the letters; then lines that nearly touch are made to meet, so a paragraph is one shape.
-  for (const line of lines) { line.left -= 1.5; line.right += 1.5; line.top -= 2; line.bottom += 2; }
-  for (let i = 0; i + 1 < lines.length; i++) {
-    const a = lines[i];
-    const b = lines[i + 1];
-    const gap = b.top - a.bottom;
-    if (gap > 4 || gap < -8) continue;
-    a.bottom = b.top = (a.bottom + b.top) / 2;
-    a.below = b; b.above = a;
-  }
-  return lines;
-}
-/** Rounded where a corner sticks out; square where the line above or below carries on past it. */
-function corners(box: Box) {
-  const out = (other: Box | undefined, side: 'left' | 'right') => !other || (side === 'left' ? other.left > box.left + RADIUS : other.right < box.right - RADIUS);
-  const px = (round: boolean) => (round ? `${RADIUS}px` : '0');
-  return `${px(out(box.above, 'left'))} ${px(out(box.above, 'right'))} ${px(out(box.below, 'right'))} ${px(out(box.below, 'left'))}`;
+  return joinLines(found);
 }
 
 export const drawnSelection = $prose(() => new Plugin({
@@ -93,13 +65,7 @@ export const drawnSelection = $prose(() => new Plugin({
       const sel = view.state.selection;
       if (sel.empty || sel instanceof NodeSelection || sel instanceof CellSelection || !view.hasFocus()) { clear(); return; }
       const boxes = lineBoxes(view);
-      const origin = host.getBoundingClientRect();
-      while (layer.childElementCount > boxes.length) layer.lastElementChild!.remove();
-      while (layer.childElementCount < boxes.length) layer.appendChild(document.createElement('div'));
-      boxes.forEach((box, i) => {
-        const el = layer.children[i] as HTMLElement;
-        el.style.cssText = `left:${(box.left - origin.left).toFixed(1)}px;top:${(box.top - origin.top).toFixed(1)}px;width:${(box.right - box.left).toFixed(1)}px;height:${(box.bottom - box.top).toFixed(1)}px;border-radius:${corners(box)}`;
-      });
+      paint(layer, boxes, host.getBoundingClientRect());
       host.classList.toggle('has-selection', true);
     };
     const sync = () => { draw(); cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); };

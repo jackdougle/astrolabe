@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { api, basename, tildify } from '../lib/api';
-import { answer, Ask, chosenOf, fallbackOf, modelLabel, Note, cycleEffort, cycleModel, deleteMessage, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, messageText, resend, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setAll, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir } from '../lib/agent';
+import { answer, Ask, chosenOf, fallbackOf, modelLabel, Note, cycleEffort, cycleModel, deleteMessage, effortName, groupsOf, Item, ModelGroup, modelName, modelsOf, messageText, resend, shortModelName, Msg, toggleFast, toggleThinking, variantChoices, newChat, openingWidth, PROVIDERS, ProviderId, providerName, send, setAll, setEdit, setGroup, setOpen, setProvider, setQuote, setWidth, Status, stop, useChat, verify, workDir, unqueue } from '../lib/agent';
 import { runInNewTab } from '../lib/ask';
 import { openLink } from '../lib/links';
 import { exitDelay, reducedMotion } from '../lib/motion';
@@ -10,9 +10,13 @@ import { focusPane } from '../lib/panes';
 import { imagePaste } from '../lib/agentImages';
 import { localImageAddress } from '../lib/richImages';
 import { focusedId, useStore } from '../lib/store';
-import { Icon } from './Icons';
+import { Icon, PixelIcon } from './Icons';
 import { tip } from './Tooltip';
 import { glideCaret } from '../lib/textCaret';
+import { LineBoxView } from './LineBox';
+import type { LineBox } from '../lib/lineBox';
+import { promptWalk, savedDraft, saveDraft } from '../lib/prompts';
+import { continueList, listLines, nest, tidy } from '../lib/boxLists';
 import { fileIconName } from '../lib/fileIcons';
 
 // The AI sidebar (⌘R, or ⌃⌘I): a conversation with an agent along the right of the window, beside everything else. It
@@ -45,9 +49,14 @@ export function agentWidth(width: number | null) {
 function Panel({ open }: { open: boolean }) {
   const chat = useChat();
   const width = agentWidth(chat.width);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<HTMLDivElement>(null);
+  const box = useRef<LineBox | null>(null);
   const log = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(savedDraft);
+  const [walk] = useState(promptWalk);
+  const write = (text: string) => { setDraft(text); saveDraft(text); };
+  // The sidebar closing (or the window reloading) while an earlier prompt is in the box: the draft it took over from is kept.
+  useEffect(() => { window.addEventListener('beforeunload', walk.end); return () => { window.removeEventListener('beforeunload', walk.end); walk.end(); }; }, [walk]);
   const [images, setImages] = useState<string[]>([]);
   const [saving, setSaving] = useState(0);
   const generation = useRef(0);
@@ -81,8 +90,8 @@ function Panel({ open }: { open: boolean }) {
   void chat.models; // (re-renders when the model changes)
   const busy = !!chat.turn;
 
-  // The box's caret glides like the editors' (drawn; a textarea's own can't).
-  useEffect(() => { const el = input.current; const host = el?.parentElement; return el && host ? glideCaret(el, host) : undefined; }, []);
+  // The box's caret glides like the editors' (drawn over the browser's own).
+  useEffect(() => { const b = box.current; const host = b?.el.parentElement; return b && host ? glideCaret(b, host) : undefined; }, []);
 
   // Opening it puts the keyboard in the box.
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
@@ -92,8 +101,8 @@ function Panel({ open }: { open: boolean }) {
     return () => window.removeEventListener('agent:focus', go);
   }, []);
 
-  // Stays scrolled to the newest words while they stream, unless scrolled up to read.
-  useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [chat.messages, chat.quote]);
+  // Stays scrolled to the newest words while they stream, unless scrolled up to read or changing a sent message.
+  useLayoutEffect(() => { const el = log.current; if (el && stick.current && !el.querySelector('.agent-edit-input')) el.scrollTop = el.scrollHeight; }, [chat.messages, chat.queued, chat.quote]);
   // The header floats over the top of the conversation: once text runs under it, each of its buttons shows its square.
   const onScroll = () => {
     const el = log.current; if (!el) return;
@@ -101,13 +110,20 @@ function Panel({ open }: { open: boolean }) {
     el.closest('.agent-panel')?.classList.toggle('is-under', el.scrollTop > 2);
   };
 
-  // The box grows with what is typed, up to a third of the panel.
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, Math.max(80, window.innerHeight / 3))}px`;
-  }, [draft, width]);
+  // (The box grows with what is typed, up to a third of the window: max-height in styles.css.)
+
+  /** ↑ from the box's first row puts the prompt before this one in it, ↓ from its last row the one after, ending at what
+   *  was being written. Its caret goes to the end, and until that text is touched the arrows step on from there. */
+  const recall = (by: -1 | 1) => {
+    const b = box.current;
+    if (!b) return false;
+    const [at, end] = b.selection();
+    if (at !== end || !((at === b.value.length && walk.untouched(b.value)) || b.onEdgeRow(by))) return false;
+    const text = walk.step(by, b.value);
+    if (text == null) return false;
+    write(text); // (the box puts the caret at its end)
+    return true;
+  };
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -127,10 +143,11 @@ function Panel({ open }: { open: boolean }) {
 
   const ready = !saving && (!!draft.trim() || images.length > 0);
   const submit = async () => {
-    if (busy || !ready) return;
+    if (!ready) return;
     stick.current = true;
-    if (await send(draft, chat.quote, images.length ? images : undefined)) {
-      setDraft('');
+    walk.end();
+    if (await send(tidy(draft), chat.quote, images.length ? images : undefined)) {
+      write('');
       setImages((current) => current.filter((path) => !images.includes(path)));
     }
   };
@@ -171,7 +188,15 @@ function Panel({ open }: { open: boolean }) {
                 <p className="agent-empty-hint">⌥↩ on selected text asks about it</p>
               </div>
             )}
-            {chat.messages.map((m, i) => <Message key={m.id} m={m} busy={!!chat.turn} showName={m.role === 'agent' && chat.messages[i - 2]?.provider !== m.provider} />)}
+            {chat.messages.map((m, i) => <Message key={m.id} m={m} showName={m.role === 'agent' && chat.messages[i - 2]?.provider !== m.provider} />)}
+            {/* Sent while the reply above is written: they go, together, when it ends. */}
+            {chat.queued?.map((m) => (
+              <div key={m.id} className="agent-msg is-user is-queued">
+                <Pictures paths={m.images} />
+                <UserText text={m.text ?? ''} onClick={() => {}} />
+                <div className="agent-queued"><span>Queued</span><button {...tip('Unsend')} aria-label="Unsend" onClick={() => unqueue(m.id)}><Icon name="x" size={11} /></button></div>
+              </div>
+            ))}
           </div>
           </div>
           {/* Everything you work with sits down here, by the box: the login note, the passage, the box, and under it the
@@ -188,9 +213,9 @@ function Panel({ open }: { open: boolean }) {
             {/* While an agent works, the box speaks for that agent (its name, its colours on the ring and the stop
                 button), even after another agent's logo is picked. */}
             <div className={`agent-field${chat.turn ? ` is-busy tint-${chat.turn.provider}` : ''}`}>
-              <textarea ref={input} className="agent-input" value={draft} rows={1} spellCheck={false}
-                placeholder={chat.turn ? `${providerName(chat.turn.provider)} is working…` : chat.quote ? 'Ask about this passage…' : `Message ${providerName(chat.provider)}`}
-                onChange={(e) => setDraft(e.target.value)}
+              <LineBoxView elRef={input} control={box} className="agent-input" value={draft}
+                placeholder={chat.turn ? `Queue a message for ${providerName(chat.turn.provider)}` : chat.quote ? 'Ask about this passage…' : `Message ${providerName(chat.provider)}`}
+                onChange={(text) => { write(text); walk.typed(text, draft); }}
                 onPaste={(e) => {
                   const files = imagePaste(e.clipboardData);
                   if (!files.length) return;
@@ -200,7 +225,10 @@ function Panel({ open }: { open: boolean }) {
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); void submit(); }
-                  else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); cycleModel(1); }
+                  else if (listKey(e, box.current)) { /* a list item nested, brought out or continued */ }
+                  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                    if (recall(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
+                  } else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); cycleModel(1); }
                   else if (e.key === 'Escape') { e.preventDefault(); if (chat.quote) setQuote(null); else back(); }
                 }} />
               <div className="agent-bar">
@@ -213,15 +241,40 @@ function Panel({ open }: { open: boolean }) {
                 <ModelMenu provider={chat.provider} label={stand ? modelLabel(stand) : model} done={() => input.current?.focus()}
                   note={stand ? `Safeguards flagged this conversation, so it's on ${modelLabel(stand)}. Pick a model to go back.` : undefined} />
                 <Variants provider={chat.provider} done={() => input.current?.focus()} />
-                {busy
+                {busy && !ready
                   ? <button className="agent-send is-stop" {...tip('Stop')} onClick={() => stop()}><Icon name="stop" size={12} /></button>
-                  : <button className="agent-send" disabled={!ready} {...tip('Send (↩)')} onClick={() => void submit()}><Icon name="send" size={13} /></button>}
+                  : <button className="agent-send" disabled={!ready} {...tip(busy ? 'Queue (↩)' : 'Send (↩)')} onClick={() => void submit()}><Icon name="send" size={13} /></button>}
               </div>
             </div>
           </div>
         </aside>
       </div>
       {open && <div className="agent-resize" onMouseDown={startResize} />}
+    </div>
+  );
+}
+
+/** ⇥, ⇧⇥ and ⇧↩ on a list item in one of the sidebar's boxes (boxLists.ts). True when it was one. */
+function listKey(e: React.KeyboardEvent, box: LineBox | null) {
+  if (e.altKey || e.metaKey || e.ctrlKey || !box) return false;
+  const [start, end] = box.selection();
+  const edit = e.key === 'Tab' ? nest(box.value, start, end, e.shiftKey ? -1 : 1)
+    : e.key === 'Enter' && e.shiftKey && start === end ? continueList(box.value, start) : null;
+  if (!edit) return false;
+  e.preventDefault();
+  box.edit(edit.text, edit.start, edit.end);
+  return true;
+}
+
+/** What you wrote, as you wrote it; a list's items hang from their markers, a level in for each level of the list. */
+function UserText({ text, onClick }: { text: string; onClick: () => void }) {
+  const lines = listLines(text);
+  return (
+    <div className="agent-user-text" onClick={onClick}>
+      {lines ? lines.map((l, i) => (typeof l === 'string'
+        ? <div key={i}>{l || '\u200b'}</div>
+        : <div key={i} className="agent-li" style={{ '--depth': l.depth } as React.CSSProperties}><span className="agent-li-mark">{l.mark}</span><span className="agent-li-text">{l.text}</span></div>))
+        : text}
     </div>
   );
 }
@@ -278,7 +331,7 @@ function Pictures({ paths, remove }: { paths?: string[]; remove?: (path: string)
   );
 }
 
-function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boolean }) {
+function Message({ m, showName }: { m: Msg; showName: boolean }) {
   const [editing, setEditing] = useState(false);
   if (m.role === 'user') {
     if (editing) return <EditMessage m={m} done={() => setEditing(false)} />;
@@ -291,8 +344,9 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
           </div>
         )}
         <Pictures paths={m.images} />
-        <div className="agent-user-text">{m.text}</div>
-        <MessageActions m={m} edit={busy ? undefined : () => setEditing(true)} />
+        {/* A click opens it for changing (dragging over it still selects its words). */}
+        <UserText text={m.text ?? ''} onClick={() => { if (window.getSelection()?.isCollapsed !== false) setEditing(true); }} />
+        <MessageActions m={m} edit={() => setEditing(true)} />
       </div>
     );
   }
@@ -301,16 +355,16 @@ function Message({ m, showName, busy }: { m: Msg; showName: boolean; busy: boole
     <div className={`agent-msg is-agent tint-${m.provider}${m.pending ? ' is-pending' : ''}`}>
       {showName && <div className="agent-name">{providerName(m.provider)}</div>}
       {items.map((it, i) => <ItemView key={i} it={it} live={!!m.pending} provider={m.provider} />)}
-      {m.pending && !items.some((i) => i.kind === 'ask' && !i.answer) && (m.doing ? <Doing provider={m.provider} text={m.doing} />
-        : !items.some((i) => i.kind === 'text') && <Thinking provider={m.provider} id={m.id} />)}
+      {m.pending && !items.some((i) => i.kind === 'ask' && !i.answer) && (m.doing || !items.some((i) => i.kind === 'text'))
+        && <Thinking provider={m.provider} id={m.id} doing={m.doing} />}
       {m.error && <div className="agent-error">{m.error}</div>}
+      {m.stopped && <div className="agent-stopped">Response was stopped</div>}
       {!m.pending && <MessageActions m={m} />}
     </div>
   );
 }
 
-/** Under a message, shown while the pointer is over it: copy its words, edit it (yours only, when no agent is
- *  working) and delete it. */
+/** Under a message, shown while the pointer is over it: copy its words, edit it (yours only) and delete it. */
 function MessageActions({ m, edit }: { m: Msg; edit?: () => void }) {
   const [copied, setCopied] = useState(false);
   const text = messageText(m);
@@ -327,30 +381,33 @@ function MessageActions({ m, edit }: { m: Msg; edit?: () => void }) {
   );
 }
 
-/** One of your messages being changed in place: ↩ sends it again (everything after it goes), ⇧↩ breaks the line,
- *  Esc leaves it as it was. */
+/** One of your messages being changed in place: ↩ sends it again (everything after it goes, a reply being written
+ *  too), ⇧↩ breaks the line, Esc leaves it as it was, and so does clicking elsewhere before changing anything. */
 function EditMessage({ m, done }: { m: Msg; done: () => void }) {
   const [text, setText] = useState(m.text ?? '');
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current; if (!el) return;
-    el.style.height = '0px'; el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
-  useEffect(() => { const el = ref.current; if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-  const go = () => { if (text.trim()) { done(); void resend(m.id, text); } };
+  const ref = useRef<HTMLDivElement>(null);
+  const box = useRef<LineBox | null>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []); // (the caret goes to the end)
+  const leave = () => { done(); window.dispatchEvent(new Event('agent:focus')); };
+  const go = async () => { if (text.trim() && await resend(m.id, tidy(text))) window.dispatchEvent(new Event('agent:focus')); };
   return (
     <div className="agent-msg is-user is-editing">
       {m.quote && <div className="agent-quote"><div className="agent-quote-from">{where(m.quote.path, m.quote.lines)}</div></div>}
       <Pictures paths={m.images} />
-      <textarea ref={ref} className="agent-edit-input" value={text} rows={1} spellCheck={false} onChange={(e) => setText(e.target.value)}
+      <LineBoxView elRef={ref} control={box} className="agent-edit-input" value={text} onChange={setText}
+        onBlur={(e) => {
+          const el = e.currentTarget;
+          if (text === (m.text ?? '') && document.activeElement !== el && !el.parentElement?.contains(e.relatedTarget)) done();
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); go(); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); }
+          if (e.key === 'Enter' && !e.shiftKey && !e.altKey) { e.preventDefault(); void go(); }
+          else if (listKey(e, box.current)) { /* a list item nested, brought out or continued */ }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); }
         }} />
       <div className="agent-edit-bar">
-        <button className="agent-edit-btn" onClick={done}>Cancel</button>
-        <button className="agent-edit-btn is-send" disabled={!text.trim()} onClick={go}>Send</button>
+        <button className="agent-edit-btn" onClick={leave}>Cancel</button>
+        <button className="agent-edit-btn is-send" disabled={!text.trim()} onClick={() => void go()}>Send</button>
       </div>
     </div>
   );
@@ -425,27 +482,19 @@ function workingWord(id: string) {
   return WORKING_WORDS[Math.abs(h) % WORKING_WORDS.length];
 }
 
-/** While an agent works and has said nothing yet: its logo beating like a heart in its own colour, and the turn's
-    word changing font letter by letter. */
-function Thinking({ provider, id }: { provider: ProviderId; id: string }) {
+/** While an agent works, before its reply or while it thinks: its logo beating like a heart in its own colour and the
+    turn's word changing font letter by letter, and under them, greyed, the newest sentence of its thinking (each new
+    one fades in over the last) with dots that keep going while it does. */
+function Thinking({ provider, id, doing }: { provider: ProviderId; id: string; doing?: string }) {
   const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
   const word = workingWord(id);
   return (
-    <div className="agent-thinking" role="status" aria-label="Working">
-      <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
-      <MorphWord text={word} />
-    </div>
-  );
-}
-
-/** While it works, after its thinking: what it is doing now, in a sentence from the thinking's summary. Each new
- *  sentence fades in over the last; the whole of it shows, wrapped. */
-function Doing({ provider, text }: { provider: ProviderId; text: string }) {
-  const logo = PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent';
-  return (
-    <div className="agent-thinking agent-doing" role="status" aria-live="polite">
-      <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
-      <span key={text} className="agent-doing-text">{text}</span>
+    <div className="agent-working" role="status" aria-live="polite">
+      <div className="agent-thinking" aria-label="Working">
+        <span className="agent-thinking-logo"><Icon name={logo} size={13} /></span>
+        <MorphWord text={word} />
+      </div>
+      {doing && <DoingLine key={doing} text={doing.replace(/[.…]+$/, '')} />}
     </div>
   );
 }
@@ -572,6 +621,7 @@ function Variants({ provider, done }: { provider: ProviderId; done: () => void }
 // Tools that work on one file (their detail is its path), that run a shell command, and that hand work to a subagent.
 const FILE_TOOLS = /^(read|edit|multiedit|write|create|delete|notebookedit|view_file|replace_file_content|write_to_file|edit_file|read_file|delete_file|readtoolcall|edittoolcall)$/i;
 const SHELL_TOOLS = /^(bash|shell|run_command|run_terminal_cmd|terminal|exec|command)$/i;
+const SEARCH_TOOLS = /^(web_?search|search_?web|google_?web_?search|websearchtoolcall)$/i;
 const SUBAGENT_TOOLS = /^(task|agent|subagent|spawn_?agent|delegate|browser_subagent)$/i;
 
 /** A tool step: a greyed mark for what it worked on (the file's language, or the shell for a command), its name and
@@ -580,13 +630,29 @@ function ToolView({ it, provider }: { it: Extract<Item, { kind: 'tool' }>; provi
   const sub = SUBAGENT_TOOLS.test(it.name);
   const mark = sub ? PROVIDERS.find((p) => p.id === provider)?.logo ?? 'agent'
     : SHELL_TOOLS.test(it.name) ? 'langShell'
+    : SEARCH_TOOLS.test(it.name) ? 'pixelSearch'
     : FILE_TOOLS.test(it.name) && it.detail ? fileIconName(it.detail)
     : null;
   return (
     <div className={`agent-tool${sub ? ' is-sub' : ''}`}>
-      <span className="agent-tool-mark">{mark && <Icon name={mark} size={12} />}</span>
+      <span className="agent-tool-mark">{mark && <PixelIcon name={mark} size={12} />}</span>
       {!sub && <span className="agent-tool-name">{it.name}</span>}
       {it.detail && <span className="agent-tool-detail">{FILE_TOOLS.test(it.name) ? tildify(it.detail) : it.detail}</span>}
+    </div>
+  );
+}
+
+/** The newest sentence of the agent's thinking, in grey italics, with a wave running through it letter by letter
+ *  (dots included) for as long as it thinks: the letter at the crest brightens and thickens. It thickens by an outline,
+ *  not a heavier weight, so the line never shifts. The wave crosses the line in about a second, whatever its length. */
+function DoingLine({ text }: { text: string }) {
+  const letters = [...text];
+  const step = Math.min(45, 1050 / (letters.length + 3)); // ms from one letter to the next
+  const at = (i: number) => ({ animationDelay: `${Math.round(i * step)}ms` });
+  return (
+    <div className="agent-doing">
+      <span className="agent-doing-text" aria-label={text}>{letters.map((c, i) => <span key={i} className="agent-wave" style={at(i)}>{c}</span>)}</span>
+      <span className="agent-dots" aria-hidden>{[0, 1, 2].map((i) => <i key={i} className="agent-wave" style={at(letters.length + i)}>.</i>)}</span>
     </div>
   );
 }
@@ -594,7 +660,7 @@ function ToolView({ it, provider }: { it: Extract<Item, { kind: 'tool' }>; provi
 /** A question the agent is waiting on, with exactly what it wants to do. Once allowed it goes (the step it was for is
  *  already listed above it); a no stays, as one line. */
 function AskView({ it }: { it: Ask }) {
-  if (it.answer === 'no') return <div className="agent-tool is-no"><span className="agent-tool-mark"><Icon name="x" size={11} /></span><span className="agent-tool-name">Not allowed</span><span className="agent-tool-detail">{it.title}</span></div>;
+  if (it.answer === 'no') return <div className="agent-tool is-no"><span className="agent-tool-mark"><PixelIcon name="x" size={11} /></span><span className="agent-tool-name">Not allowed</span><span className="agent-tool-detail">{it.title}</span></div>;
   if (it.answer) return null;
   return (
     <div className="agent-ask" role="group" aria-label={it.title}>

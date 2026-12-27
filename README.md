@@ -72,6 +72,8 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌃⌘F, ⌃⌘S, ⇧⌘↩ | Fill the window with one area, swap sides, maximize a pane |
 | ⌘G | The graph |
 | ⌘R | AI sidebar, open or closed. Opened with text selected in a note, the text comes along to ask about |
+| ↑, ↓ | In the AI sidebar's box: earlier prompts and drafts, and back to what you were writing |
+| ⇥, ⇧⇥, ⇧↩ | In the AI sidebar's box, on a `- ` or `1. ` line: nest it, bring it out, start the next item |
 | ⇧⌘B | Hide or show the top bar (the window's buttons go with it) |
 | ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom). Light themes draw all text heavier, since dark letters look thinner than pale ones at the same weight |
 | ⇧⌘R | Rendered or raw view for Markdown, CSV and TSV |
@@ -129,9 +131,17 @@ Settings > Behaviour turns the marks off. Then changes just appear, still merged
 
 The conversation carries on when you switch agent. Each message resumes that agent's own session, and an agent that missed part of the conversation is handed that part first. Select text in a note and ⌥↩ (or click the box under it) to ask about it: the passage and your question go into the same conversation. Opening the sidebar with ⌘R while text is selected attaches it to the box there instead.
 
+In the box, ↑ from the first line goes back through your earlier prompts and the drafts you cleared or left, and ↓ comes forward again to what you were writing. They last across conversations, and what's in the box survives closing the sidebar. Click a message you sent (or the pencil under it) to change it: ↩ sends it again in place of everything after it, stopping the reply if one is being written, and Esc leaves it alone. A reply you stop ends with "Response was stopped".
+
+You can keep sending while a reply is being written. What you send waits, faded and marked Queued, under the reply (× unsends it), and when the reply ends everything waiting goes to the agent as one message. Stop ends the reply and sends what waits at once; a new conversation drops it.
+
+The model button names a model from the moment the sidebar opens: the list each agent gave last time is kept, so its model, effort and speed show while the new list loads. On a first run Claude shows its newest Opus and Cursor shows Auto until the list arrives.
+
+Lists work in the box as in a note. On a line starting `- ` or `1. `, ⇥ nests it under the item above and ⇧⇥ brings it back out (elsewhere ⇧⇥ still picks the next model). ⇧↩ starts the next item, numbered on; on an empty item it steps out a level, then ends the list. ↩ still sends. Your messages show lists with each level indented.
+
 Claude Code brings web search and every connector you have set up for it, plus Chrome through the Claude in Chrome extension. When it wants to do something that needs a yes (send an email, run a command, use a site in Chrome), a card in the conversation shows exactly what, with No, Allow, and "Allow for this chat". Your own Claude Code permission rules and hooks still apply first.
 
-While Claude thinks, a line beside its logo says what it's doing: the newest sentence of the summary of its thinking, which Claude Code shows when `showThinkingSummaries` is on. It goes once the reply starts.
+While Claude thinks, a grey line under the working word says what it's doing: the newest sentence of the summary of its thinking, which Claude Code shows when `showThinkingSummaries` is on. It goes once the reply starts.
 
 If a safeguard flags a message, the reply says so. When another model can answer, it does, and the conversation stays on that model (the model button turns amber) until you pick one. When none can, the next message starts Claude afresh without the flagged exchange, because resuming the old session would be refused again; "New conversation" is there too.
 
@@ -145,11 +155,13 @@ macOS identifies the window that would take a click, even behind a pass-through 
 
 The helper in `electron/computerMac.ts` uses two undocumented Core Graphics details to address a mouse event to a specific window. If a macOS update breaks mouse input, check delivery to an actual control before changing the helper. Run `node --test test/computer.test.mjs` and the `computeruse` and `agentasks` scenarios to check targeting, coordinates and permissions without sending input to your apps.
 
-What each step worked on (a path, a command, a search) is shown in full, over as many lines as it takes.
+What each step worked on (a path, a command, a search) is shown in full, in small mono over as many lines as it takes. The grey mark before each step (the file's language, the shell, the agent's logo for a subagent, a magnifying glass for a web search) is drawn in square pixels. Selected text in the box is drawn as in a note, one shape with rounded corners.
 
 "Edit", under the text box beside the model, lets the agent change files, which show up in an open file as changes to accept or reject. Click it for read only. The text is 2.5 points smaller than a note's, in the interface's sans; Settings, Fonts has "AI sidebar font".
 
-While an agent works, its logo pulses in its own colours, "Thinking" shimmers in them, and two streaks run round the text box. The sidebar sits halfway between the terminal and the editor in shade, on a faint grid that stops above the text box.
+While an agent works, its logo beats in its own colour beside a working word whose letters change font, and two streaks run round the text box. Under them, in grey italics, is the newest sentence of its thinking, ending in dots, with a bright wave running through it letter by letter until it starts replying. The sidebar sits halfway between the terminal and the editor in shade, on a faint grid that stops above the text box.
+
+On a light theme text is set heavier, since dark words on a pale ground look thinner. Notes are the exception: they keep their weights and get a hairline outline in the text's own colour instead, because a heavier weight is also wider and would rewrap every line when the theme changes.
 
 ## Transparency and liquid glass
 

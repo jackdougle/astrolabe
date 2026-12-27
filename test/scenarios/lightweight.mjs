@@ -1,4 +1,5 @@
-// On a light theme the text is set heavier everywhere: notes, code, navigator and terminals; ⌘0 back undoes it.
+// On a light theme the text is set heavier everywhere: code, navigator and terminals; ⌘0 back undoes it. Notes keep
+// their weights (a heavier one is wider and would move the words) and are thickened with an outline instead.
 import path from 'node:path';
 export const settings = { zoom: 1, previewTabs: false, theme: 'antares' };
 export default async function ({ page, shot, run, work }) {
@@ -7,7 +8,8 @@ export default async function ({ page, shot, run, work }) {
   const open = async (p) => { await page.evaluate((f) => window.__store.getState().openFile(f, null, { keep: true }), path.join(work, p)); await at(1200); };
   const look = () => page.evaluate(() => {
     const w = (q) => { const e = document.querySelector(q); return e && Number(getComputedStyle(e).fontWeight); };
-    return { note: w('.rich p'), bold: w('.rich strong'), h1: w('.rich h1'), tree: w('.tree-name'), body: w('body'), code: w('.editor-host .view-lines'),
+    const stroke = (q) => { const e = document.querySelector(q); return e ? parseFloat(getComputedStyle(e).webkitTextStrokeWidth) || 0 : 0; };
+    return { stroke: stroke('.rich p') + stroke('.rich strong') + stroke('.rich h1'), note: w('.rich p'), bold: w('.rich strong'), h1: w('.rich h1'), tree: w('.tree-name'), body: w('body'), code: w('.editor-host .view-lines'),
       term: Number([...window.__sessions.values()][0].term.options.fontWeight) };
   });
   await page.evaluate(() => window.__store.getState().setSidebar({ visible: true }));
@@ -16,8 +18,9 @@ export default async function ({ page, shot, run, work }) {
     await page.keyboard.press('Meta+0'); await at(800);
     const light = await look(); await shot(`${name}-light`);
     await page.keyboard.press('Meta+0'); await at(800);
-    const keys = Object.keys(dark).filter((k) => dark[k]);
+    const keys = Object.keys(dark).filter((k) => dark[k] && !['note', 'bold', 'h1', 'stroke'].includes(k));
     ok(`${name}: heavier on light`, keys.every((k) => light[k] >= dark[k] + 200), JSON.stringify({ dark, light }));
+    if (dark.note) ok(`${name}: the note keeps its weights and gains an outline`, ['note', 'bold', 'h1'].every((k) => light[k] === dark[k]) && light.stroke > 0 && !dark.stroke, JSON.stringify({ dark, light }));
     ok(`${name}: as before on dark`, JSON.stringify(await look()) === JSON.stringify(dark));
   };
   await open('notes/plan.md'); await both('lightweight-note');

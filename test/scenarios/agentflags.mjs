@@ -50,10 +50,13 @@ export default async function ({ page, cfg, shot }) {
   await start([thinkStart, think("I'm reading the README to see how the tests run. Next I'll"), { wait: 900 }, think(' open the test folder.'), { wait: 900 }, delta('m1', 'Here is the answer.'), { wait: 600 }]);
   await page.locator('.agent-doing').waitFor(); await at(150);
   let doing = await page.locator('.agent-doing-text').innerText();
-  check('a sentence from the thinking says what it is doing', doing === "I'm reading the README to see how the tests run.", doing);
+  check('a sentence from the thinking says what it is doing', doing === "I'm reading the README to see how the tests run", doing);
+  check('under the working word, with dots that keep going', (await page.locator('.agent-working .agent-thinking-word').count()) === 1 && (await page.locator('.agent-doing .agent-dots i').count()) === 3);
+  const wave = await page.evaluate(() => { const d = document.querySelector('.agent-doing'); const w = [...d.querySelectorAll('.agent-wave')]; return { italic: getComputedStyle(d).fontStyle, n: w.length, letters: d.querySelector('.agent-doing-text').textContent.length, delays: w.map((x) => parseFloat(getComputedStyle(x).animationDelay)), anim: getComputedStyle(w[0]).animationName }; });
+  check('in italics, one wave running through its letters and then the dots', wave.italic === 'italic' && wave.anim === 'ag-wave' && wave.n === wave.letters + 3 && wave.delays.every((d, i) => i === 0 || d > wave.delays[i - 1]), JSON.stringify({ ...wave, delays: wave.delays.slice(-4) }));
   await shot('agentflags-doing');
   await page.waitForFunction(() => document.querySelector('.agent-doing-text')?.textContent.startsWith('Next'));
-  check('it moves on as the thinking does', (await page.locator('.agent-doing-text').innerText()) === "Next I'll open the test folder.");
+  check('it moves on as the thinking does', (await page.locator('.agent-doing-text').innerText()) === "Next I'll open the test folder");
   await page.waitForFunction(() => !document.querySelector('.agent-doing') && [...document.querySelectorAll('.agent-md')].some((e) => e.textContent.includes('Here is the answer')));
   check('and goes once the reply is being written', (await page.locator('.agent-doing').count()) === 0);
   await ended();

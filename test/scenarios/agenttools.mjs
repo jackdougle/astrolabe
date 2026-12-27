@@ -1,5 +1,5 @@
 // AI sidebar tool steps: a greyed mark before each for what it worked on (the file's language, the shell for a
-// command, nothing for a search), and a subagent shows only the agent's logo and what it was asked.
+// command, a pixel magnifier for a web search, nothing for a grep), and a subagent shows only the agent's logo and what it was asked.
 export default async function ({ page, run, work, shot }) {
   const at = (ms) => page.waitForTimeout(ms);
   const checks = [];
@@ -15,6 +15,7 @@ export default async function ({ page, run, work, shot }) {
       { kind: 'tool', name: 'Bash', detail: 'npm test' },
       { kind: 'tool', name: 'Grep', detail: 'TODO' },
       { kind: 'tool', name: 'Agent', detail: 'Find where tabs are drawn' },
+      { kind: 'tool', name: 'WebSearch', detail: 'electron contenteditable caret' },
       { kind: 'text', text: 'Done.' },
     ] },
   ] }));
@@ -29,6 +30,11 @@ export default async function ({ page, run, work, shot }) {
   check('python and typescript marks differ', rows[0]?.svg !== rows[1]?.svg);
   check('a search has no mark', rows[4]?.svg === 0);
   check('subagent: logo only, no name', rows[5]?.sub && rows[5].svg > 0 && rows[5].name === null && rows[5].detail === 'Find where tabs are drawn', JSON.stringify(rows[5]));
+  await at(300);
+  const px = await page.evaluate(() => [...document.querySelectorAll('.agent-tool-mark')].map((m) => { const p = m.querySelector('path'); return !p ? 'none' : p.closest('[shape-rendering]')?.getAttribute('shape-rendering') === 'crispEdges' && /^(M[\d.]+ [\d.]+h[\d.]+v[\d.]+h-[\d.]+z)+$/.test(p.getAttribute('d')) ? 'pixels' : 'smooth'; }));
+  check('every mark is in pixels (the grep has none)', px.every((x, i) => (i === 4 ? x === 'none' : x === 'pixels')), JSON.stringify(px));
+  check('a web search has the pixel magnifier', rows[6]?.svg > 0 && rows[6].name === 'WebSearch', JSON.stringify(rows[6]));
+  check('steps are in 9.5px mono', await page.evaluate(() => getComputedStyle(document.querySelector('.agent-tool')).fontSize) === '9.5px');
   const gap = await page.evaluate(() => { const t = [...document.querySelectorAll('.agent-tool')].at(-1), m = t.nextElementSibling; return Math.round(m.getBoundingClientRect().top - t.getBoundingClientRect().bottom); });
   check('room between the tool steps and the text', gap >= 12, `${gap}px`);
   await shot('agenttools');

@@ -52,7 +52,7 @@ export default async function ({ app, page, run, work, shot }) {
   await mine.hover(); await at(250);
   await mine.locator('.agent-act').nth(1).click(); await at(300);
   const box = page.locator('.agent-edit-input');
-  check('edit opens in place with the words', (await box.inputValue()) === 'First question');
+  check('edit opens in place with the words', (await box.evaluate((el) => el.value)) === 'First question');
   await shot('agentacts-edit');
   await page.keyboard.press('Escape'); await at(200);
   check('Esc leaves it as it was', (await page.locator('.agent-edit-input').count()) === 0 && (await msgs()).length === 2);

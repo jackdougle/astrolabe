@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { LOGOS } from './logos';
 
 const P: Record<string, ReactNode> = {
@@ -53,6 +53,8 @@ const P: Record<string, ReactNode> = {
   // shape (logos.ts, drawn by `Icon` below); JSON and shell scripts have none people know, so they keep a drawn sign.
   langJson: <><path d="M6.5 3C5.2 3 5.4 4.8 5.4 6c0 1-.8 1.6-1.4 2 .6.4 1.4 1 1.4 2 0 1.2-.2 3 1.1 3" /><path d="M9.5 3c1.3 0 1.1 1.8 1.1 3 0 1 .8 1.6 1.4 2-.6.4-1.4 1-1.4 2 0 1.2.2 3-1.1 3" /></>,
   langShell: <><path d="M3.5 4.7 7 8l-3.5 3.3M8.2 11.6h4.3" /></>,
+  /** A magnifying glass in big square pixels (an 8 × 8 grid), with a glint: web search in the AI sidebar. */
+  pixelSearch: <g fill="currentColor" stroke="none" shapeRendering="crispEdges"><path d="M2 0h2v2h-2zM4 0h2v2h-2zM6 0h2v2h-2zM0 2h2v2h-2zM8 2h2v2h-2zM0 4h2v2h-2zM8 4h2v2h-2zM0 6h2v2h-2zM8 6h2v2h-2zM2 8h2v2h-2zM4 8h2v2h-2zM6 8h2v2h-2zM10 10h2v2h-2zM12 12h2v2h-2zM14 12h2v2h-2zM12 14h2v2h-2zM14 14h2v2h-2z" /><path d="M4 2h2v2h-2z" opacity="0.45" /></g>,
 };
 
 /** Logos that are a solid square: drawn a little smaller, so they weigh the same as the others in a row of tabs. */
@@ -64,6 +66,73 @@ export function Icon({ name, size = 14 }: { name: keyof typeof P | string; size?
   return (
     <svg className="ico" viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {LOGOS[name] ? <path d={LOGOS[name]} transform={BLOCK.has(name) ? 'translate(0.8 0.8) scale(0.6)' : 'scale(0.6667)'} fill="currentColor" fillRule={HOLES.has(name) ? 'evenodd' : undefined} stroke="none" /> : P[name]}
+    </svg>
+  );
+}
+
+/** A logo in square pixels, `grid` across: each cell of its 24-unit box is filled when at least half of it falls inside
+ *  the logo (sampled at 4 × 4 points). Kept per logo and grid. */
+const pixelCache = new Map<string, string>();
+function pixelPath(name: string, grid: number) {
+  const key = `${name}:${grid}`;
+  const hit = pixelCache.get(key);
+  if (hit != null) return hit;
+  const shape = new Path2D(LOGOS[name]);
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  const rule: CanvasFillRule = HOLES.has(name) ? 'evenodd' : 'nonzero';
+  const cell = 24 / grid;
+  let d = '';
+  for (let y = 0; y < grid; y++) for (let x = 0; x < grid; x++) {
+    let inside = 0;
+    for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) if (ctx.isPointInPath(shape, (x + (sx + 0.5) / 4) * cell, (y + (sy + 0.5) / 4) * cell, rule)) inside++;
+    if (inside >= 8) d += `M${x} ${y}h1v1h-1z`;
+  }
+  pixelCache.set(key, d);
+  return d;
+}
+/** A line icon in square pixels: drawn once, unseen, onto a canvas 4 samples a cell across, and a cell filled where
+ *  over a quarter of it is inked (lines are thin, so they need less than a filled logo’s half to stay whole). */
+function rasterPixels(svg: SVGSVGElement, grid: number, done: (d: string) => void) {
+  const n = grid * 4;
+  const markup = new XMLSerializer().serializeToString(svg).replace(/currentColor/g, '#000');
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, n, n);
+    const a = ctx.getImageData(0, 0, n, n).data;
+    let d = '';
+    for (let y = 0; y < grid; y++) for (let x = 0; x < grid; x++) {
+      let ink = 0;
+      for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) ink += a[((y * 4 + sy) * n + x * 4 + sx) * 4 + 3] / 255;
+      if (ink >= 16 * 0.25) d += `M${x} ${y}h1v1h-1z`;
+    }
+    done(d);
+  };
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+}
+/** Icons already drawn in pixels, which are kept as they are. */
+const ALREADY_PIXELS = new Set(['pixelSearch']);
+/** Any icon drawn pixelated, in the text's colour: the marks of the steps an agent took, in the AI sidebar. A logo is
+ *  sampled from its shape at once; a line icon shows unseen for a moment while it is drawn and sampled (then kept). */
+export function PixelIcon({ name, size = 14, grid = 11 }: { name: string; size?: number; grid?: number }) {
+  const key = `${name}:${grid}`;
+  const [d, setD] = useState(() => (LOGOS[name] ? pixelPath(name, grid) : pixelCache.get(key)));
+  const hold = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (d != null || ALREADY_PIXELS.has(name)) return;
+    const svg = hold.current?.querySelector('svg');
+    if (!svg) return;
+    let live = true;
+    rasterPixels(svg, grid, (out) => { pixelCache.set(key, out); if (live) setD(out); });
+    return () => { live = false; };
+  }, [d, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (ALREADY_PIXELS.has(name)) return <Icon name={name} size={size} />;
+  if (d == null) return <span ref={hold} style={{ display: 'inline-flex', visibility: 'hidden' }}><Icon name={name} size={size} /></span>;
+  return (
+    <svg className="ico" viewBox={`0 0 ${grid} ${grid}`} width={size} height={size} aria-hidden="true">
+      <path d={d} fill="currentColor" shapeRendering="crispEdges" />
     </svg>
   );
 }
