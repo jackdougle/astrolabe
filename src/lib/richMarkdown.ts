@@ -3,7 +3,7 @@
 // document back to it after each edit made here.
 import { defaultValueCtx, Editor, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core';
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
-import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, headingIdGenerator, inlineCodeInputRule, strongInputRule, wrapInBlockquoteInputRule, wrapInHeadingInputRule } from '@milkdown/kit/preset/commonmark';
+import { commonmark, emphasisStarInputRule, emphasisUnderscoreInputRule, hardbreakFilterNodes, headingIdGenerator, inlineCodeInputRule, strongInputRule, wrapInBlockquoteInputRule, wrapInHeadingInputRule } from '@milkdown/kit/preset/commonmark';
 import { gfm, remarkGFMPlugin, strikethroughInputRule, wrapInTaskListInputRule } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { clipboard } from '@milkdown/kit/plugin/clipboard';
@@ -45,6 +45,7 @@ import { arrows } from './richArrows';
 import { underline, underlineHandler } from './richUnderline';
 import { bus } from './panes';
 import { tables } from './richTables';
+import { breakHandler, tableBreaks } from './richBreaks';
 import { keep as keepChange, spans as changeSpans, subscribe as onChanges, undo as undoChange } from './review';
 import type { Span } from './review';
 
@@ -416,12 +417,16 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
           ...prev.handlers,
           // <u>words</u>: Markdown has no underline of its own (richUnderline.ts).
           underline: underlineHandler,
+          // A line break in a table cell is <br> (richBreaks.ts).
+          break: breakHandler(prev.handlers?.break),
           // A lone tilde means nothing in the file (see singleTilde below), so it is written as typed, not as \~.
           // Two together would strike words through, so those keep their backslashes.
           text: (node, parent, state, info) => String(prev.handlers!.text!(node, parent, state, info)).replace(/(?<![\\~])\\~(?!~|\\~)/g, '~'),
         },
       }));
       ctx.set(headingIdGenerator.key, headingId);
+      // ⇧Enter starts a new line in a table cell too (the preset leaves tables out, having no way to write one there; see richBreaks.ts).
+      ctx.set(hardbreakFilterNodes.key, ['code_block']);
       // In a file, only ~~two tildes~~ strike words through; a single ~ is itself.
       ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
       ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, editable: () => !readOnly, attributes: { class: 'rich', spellcheck: String(useStore.getState().settings.spellcheck) } }));
@@ -434,7 +439,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     })
     // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts,
     // and its rules for `code`, *italic* and **bold**, for richInline.ts (which also takes them typed in any order, and leaves 2 * 3 alone).
-    .use(commonmark.filter((plugin) => !([wrapInBlockquoteInputRule, wrapInHeadingInputRule, inlineCodeInputRule, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule] as MilkdownPlugin[]).includes(plugin))).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(collapseLinks).use(hashMark).use(headingRule)
+    .use(commonmark.filter((plugin) => !([wrapInBlockquoteInputRule, wrapInHeadingInputRule, inlineCodeInputRule, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule] as MilkdownPlugin[]).includes(plugin))).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(tableBreaks).use(collapseLinks).use(hashMark).use(headingRule)
     .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(inlineMarks).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(continueNumbers).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
     .create();
 
