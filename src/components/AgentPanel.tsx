@@ -642,17 +642,39 @@ function ToolView({ it, provider }: { it: Extract<Item, { kind: 'tool' }>; provi
   );
 }
 
-/** The newest sentence of the agent's thinking, in grey italics, with a wave running through it letter by letter
- *  (dots included) for as long as it thinks: the letter at the crest brightens and thickens. It thickens by an outline,
- *  not a heavier weight, so the line never shifts. The wave crosses the line in about a second, whatever its length. */
+/** The newest sentence of the agent's thinking, in grey italics, with a slow wave running through it letter by letter
+ *  (dots included) for as long as it thinks: the letter at the crest is bold in the text's colour, the ones either side
+ *  semibold and greyer. Letters thicken by an outline, not a heavier weight, so the line never shifts. The wave moves
+ *  one letter every STEP ms and rests a moment between passes, so a longer line takes longer to cross. */
+const STEP = 85;
 function DoingLine({ text }: { text: string }) {
   const letters = [...text];
-  const step = Math.min(45, 1050 / (letters.length + 3)); // ms from one letter to the next
-  const at = (i: number) => ({ animationDelay: `${Math.round(i * step)}ms` });
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cs = getComputedStyle(el);
+    const faint = cs.color;
+    const ink = cs.getPropertyValue('--text').trim() || faint;
+    const mid = `color-mix(in srgb, ${ink} 45%, ${faint})`;
+    const waves = [...el.querySelectorAll<HTMLElement>('.agent-wave')];
+    const duration = (waves.length + 4) * STEP + 700;
+    const at = (steps: number) => (steps * STEP) / duration;
+    const frames: Keyframe[] = [
+      { offset: 0, color: faint, webkitTextStrokeWidth: '0px' },
+      { offset: at(1), color: mid, webkitTextStrokeWidth: '0.28px' },
+      { offset: at(2), color: ink, webkitTextStrokeWidth: '0.6px' },
+      { offset: at(3), color: mid, webkitTextStrokeWidth: '0.28px' },
+      { offset: at(4), color: faint, webkitTextStrokeWidth: '0px' },
+      { offset: 1, color: faint, webkitTextStrokeWidth: '0px' },
+    ] as Keyframe[];
+    const runs = waves.map((w, i) => w.animate(frames, { duration, delay: i * STEP, iterations: Infinity, easing: 'linear' }));
+    return () => runs.forEach((r) => r.cancel());
+  }, [text]);
   return (
-    <div className="agent-doing">
-      <span className="agent-doing-text" aria-label={text}>{letters.map((c, i) => <span key={i} className="agent-wave" style={at(i)}>{c}</span>)}</span>
-      <span className="agent-dots" aria-hidden>{[0, 1, 2].map((i) => <i key={i} className="agent-wave" style={at(letters.length + i)}>.</i>)}</span>
+    <div className="agent-doing" ref={line}>
+      <span className="agent-doing-text" aria-label={text}>{letters.map((c, i) => <span key={i} className="agent-wave">{c}</span>)}</span>
+      <span className="agent-dots" aria-hidden>{[0, 1, 2].map((i) => <i key={i} className="agent-wave">.</i>)}</span>
     </div>
   );
 }
