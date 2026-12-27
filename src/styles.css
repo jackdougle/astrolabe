@@ -747,7 +747,30 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .rich .toggle.rv-open[data-open="false"] > :not(.toggle-summary) { display: revert; }
 .rich .toggle.rv-open[data-open="false"]::before { transform: rotate(90deg); }
 .rich hr { border: 0; height: 1px; background: var(--line); margin: 1.8em 0; }
+/* A table is no wider than the text, however much is in it: its cells wrap. Its columns share that width, and each keeps
+   room for its words, or for an even share of them (`--cap`) if they are longer. Too many columns for even a few
+   letters each, and the table is wider than the text; past the page's edge, its own box scrolls and the note stays put.
+   With widths dragged by hand (richTables.ts) it may reach the page's right edge, and narrows with the page. */
+.markdown { container-type: inline-size; }
+.rich { --text-width: min(44rem, 100cqi); }
 .rich table { border-collapse: collapse; font-size: 0.93em; max-width: 100%; }
+.rich .table-box { --cap: clamp(4.5em, calc(var(--text-width) / var(--cols, 4) - 24px), 16em); width: fit-content; max-width: 100%; margin: 0 0 0.55em; overflow: auto hidden; }
+.rich .table-box.is-many { --cap: 9em; } /* it has to scroll whatever is done, so its words stay whole */
+.rich .table-box.is-set { --cap: 2.5em; }
+.rich > .table-box { max-width: calc((100cqi + var(--text-width)) / 2); }
+.rich > .table-box:not(.is-set) > table { max-width: var(--text-width); }
+.rich :is(li, .toggle, blockquote) .table-box { --text-width: min(38rem, 100cqi - 6rem); }
+.rich .table-box > table { margin: 0; }
+.rich .table-box :is(td, th) > * { min-width: calc-size(max-content, min(size, var(--cap))); }
+.rich :is(td, th) > :is(p, ul):not(:last-child) { margin-bottom: 0; }
+.rich :is(td, th) ul { margin-top: 0; padding-left: 1.25em; }
+.rich :is(td, th) > ul:first-child > li:first-child { margin-top: 0; }
+/* The line on a column's edge, while the pointer is on it or it is being dragged. */
+.table-edge { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; cursor: col-resize; transition: opacity 0.15s; }
+.table-edge.is-on { opacity: 0.75; pointer-events: auto; }
+.table-edge.is-held { opacity: 1; }
+.table-edge::after { content: ''; position: absolute; inset: 0 -5px; }
+body.is-resizing .markdown, body.is-resizing .markdown * { cursor: col-resize; }
 .rich th, .rich td { padding: 5px 11px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 .rich th { background: var(--surface); font-weight: calc(600 + var(--heavier)); }
 /* Picked cells (richTables.ts): tinted, with no text highlight or caret inside them. */
@@ -1027,13 +1050,15 @@ html[data-theme="light"] .rich-title { color: color-mix(in srgb, color-mix(in sr
 .print-sheet .rich li { margin: 2pt 0; }
 .print-sheet .rich li > p { margin: 0; }
 .print-sheet .rich :is(td, th) > p { margin: 0; }
+.print-sheet .rich { --text-width: 6.5in; }
+.print-sheet .rich .table-box, .print-sheet .rich .table-box > table { max-width: 100%; overflow: visible; }
 .print-sheet .rich pre { font-size: 9.5pt; background: var(--bg-deep); }
 .print-sheet .rich pre code { font-size: 9.5pt; }
 .print-sheet .rich .fn-def { font-size: 10pt; }
 /* Everything is shown: toggles open, and nothing of the editor's own (changes waiting, carets, #s). */
 .print-sheet .rich .toggle[data-open="false"] > :not(.toggle-summary) { display: revert; }
 .print-sheet .rich .toggle::before { transform: rotate(90deg); transition: none; }
-.print-sheet :is(.rv-box, .rich-caret, .rich-sel, .rich-hash, .rich-ghost, .table-grip) { display: none !important; }
+.print-sheet :is(.rv-box, .rich-caret, .rich-sel, .rich-hash, .rich-ghost, .table-grip, .table-edge) { display: none !important; }
 .print-sheet .rich .rv-add { background: none; box-shadow: none; }
 .print-sheet .rich :is(pre, blockquote, tr, img, .fn-def, li[data-item-type="task"]) { break-inside: avoid; }
 .print-sheet .rich p { orphans: 3; widows: 3; }
@@ -1142,7 +1167,7 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 /* A run of tool steps stands apart from the reply's text above and below it. */
 .agent-tool + .agent-md, .agent-md + .agent-tool { margin-top: 12px; }
 /* What the step worked on, greyed: the file's language, the shell, or (for a subagent) the agent's logo. */
-.agent-tool-mark { flex: none; align-self: center; display: grid; place-items: center; width: 12px; height: 12px; color: var(--faint); opacity: 0.8; }
+.agent-tool-mark { flex: none; align-self: flex-start; display: grid; place-items: center; width: 12px; height: 1.5em; color: var(--faint); opacity: 0.8; }
 .agent-tool-name { flex: none; color: var(--dim); }
 /* A question the agent is waiting on: glass, like your own messages, with the agent's colour round it. */
 .agent-ask { margin: 10px 0; padding: 9px 11px; border-radius: 9px; background: var(--glass-fill); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4);
@@ -1164,7 +1189,7 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-note-detail { margin-top: 3px; color: var(--dim); }
 .agent-note-go { margin: 6px 0 0 -8px; }
 .agent-model.is-fallback { color: #E5A54B; }
-.agent-tool-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-tool-detail { min-width: 0; overflow-wrap: anywhere; } /* all of it, wrapped */
 .agent-error { margin-top: 4px; color: #E5716A; white-space: pre-wrap; font-size: 12px; }
 /* Each agent's own colours, for what moves while it works (--ag-1 is its main one). Cursor's mark is plain, so its
    colours are the theme's text greys and read on light themes too. */
@@ -1234,10 +1259,10 @@ html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-tex
 .agent-field > .rich-caret { background: var(--neon); }
 .agent-input::placeholder { color: color-mix(in srgb, var(--faint) 55%, transparent); }
 /* Under the text, inside the same box: Edit and the model on the left, send on the right. */
-.agent-bar { display: flex; align-items: center; gap: 5px; margin-left: -5px; font-size: 11px; color: var(--faint); }
+.agent-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: -5px; font-size: 11px; color: var(--faint); }
 .agent-edit, .agent-model { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border-radius: 5px; color: var(--faint); white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
 .agent-edit:hover, .agent-model:hover, .agent-model.is-open { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
-.agent-model-wrap { position: relative; min-width: 4.5em; flex: 0 1 auto; display: flex; }
+.agent-model-wrap { position: relative; max-width: 100%; flex: none; display: flex; }
 /* A narrow bar keeps the model's name whole: Edit, the effort and Fast drop their words and keep their marks. */
 .agent-bar { container-type: inline-size; }
 @container (max-width: 300px) { .agent-bar .agent-word { display: none; } }
@@ -1256,7 +1281,7 @@ html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-tex
 .agent-fast svg { fill: currentColor; stroke: none; }
 .agent-think svg, .agent-all svg { fill: none; stroke: currentColor; }
 .agent-model { max-width: 100%; }
-.agent-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-model-name { min-width: 0; white-space: normal; text-align: left; }
 .agent-model svg { flex: none; transform: rotate(-90deg); opacity: 0.7; transition: transform 0.2s var(--ease-out); }
 .agent-model.is-open svg { transform: rotate(90deg); }
 /* The model list opens upward from its button, in glass like the box it sits in. */
@@ -1280,7 +1305,7 @@ html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-tex
 .agent-menu-row.is-hot { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .agent-menu-row.is-on { color: var(--text); }
 .agent-menu-row svg { flex: none; margin-left: auto; color: var(--ag-1); }
-.agent-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agent-menu-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .agent-edit.is-on { color: var(--accent); }
 .agent-send { flex: none; margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--editor-bg); background: var(--accent); transition: opacity 0.2s, background-color 0.2s; }
 .agent-send:disabled { opacity: 0.35; cursor: default; }

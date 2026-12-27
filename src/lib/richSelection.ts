@@ -42,9 +42,10 @@ function lineBoxes(view: EditorView): Box[] {
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text;
+    const wide = text.parentElement?.closest('.table-box')?.getBoundingClientRect(); // a wide table shows only what its box does
     piece.setStart(text, text === range.startContainer ? range.startOffset : 0);
     piece.setEnd(text, text === range.endContainer ? range.endOffset : text.length);
-    for (const r of piece.getClientRects()) add(r);
+    for (const r of piece.getClientRects()) add(wide ? { left: Math.max(r.left, wide.left), right: Math.min(r.right, wide.right), top: r.top, bottom: r.bottom } : r);
   }
   // Pieces on one line (plain words, bold ones, a link) become that line's box.
   found.sort((a, b) => a.top - b.top || a.left - b.left);
@@ -113,6 +114,7 @@ export const drawnSelection = $prose(() => new Plugin({
     view.dom.addEventListener('blur', sync);
     view.dom.addEventListener('animationstart', moving);
     view.dom.addEventListener('transitionrun', moving);
+    view.dom.addEventListener('scroll', later, true); // a wide table's box
     scroller?.addEventListener('scroll', later, { passive: true });
     return {
       update: sync,
@@ -122,6 +124,7 @@ export const drawnSelection = $prose(() => new Plugin({
         view.dom.removeEventListener('blur', sync);
         view.dom.removeEventListener('animationstart', moving);
         view.dom.removeEventListener('transitionrun', moving);
+        view.dom.removeEventListener('scroll', later, true);
         scroller?.removeEventListener('scroll', later);
         cancelAnimationFrame(frame);
         cancelAnimationFrame(following);

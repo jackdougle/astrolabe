@@ -18,6 +18,7 @@ import { canJoin, findWrapping } from '@milkdown/kit/prose/transform';
 import { $node, $prose, $remark, $view } from '@milkdown/kit/utils';
 import type { Cmd } from './richEditing';
 import { hashesShown, showHashes } from './richHashes';
+import { cellDepth } from './richCells';
 
 // ---------------------------------------------------------------------------------------------------------
 // Toggles in the file.
@@ -335,6 +336,7 @@ function under(schema: EditorState['schema'], kind: Kind, blocks: PMNode[]): PMN
  *  typed, from `start` to `end`, is taken out. Null when the caret is not at the start of a note, or the note is
  *  that kind already. */
 function retype(state: EditorState, start: number, end: number, kind: Kind, opts: { order?: number; checked?: boolean } = {}) {
+  if (cellDepth(state.doc.resolve(start))) return null; // a table's cell holds bullets and no other kind (richCells.ts)
   const tr = state.tr.delete(start, end);
   const $start = tr.doc.resolve(start);
   const here = itemAt($start);
@@ -503,7 +505,7 @@ export const notionRules = $prose(() => inputRules({ rules: [
     if (changed) return changed;
     const $start = state.doc.resolve(start);
     const { bullet_list: list, list_item: item } = state.schema.nodes;
-    if ($start.parent.type.name !== 'paragraph' || !list || !item || itemAt($start)) return null;
+    if ($start.parent.type.name !== 'paragraph' || !list || !item || itemAt($start) || cellDepth($start)) return null;
     const tr = state.tr.delete(start, end);
     const range = tr.doc.resolve(start).blockRange();
     const wrapping = range && findWrapping(range, list);

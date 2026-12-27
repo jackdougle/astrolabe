@@ -44,7 +44,8 @@ import { symbolRules } from './richSymbols';
 import { arrows } from './richArrows';
 import { underline, underlineHandler } from './richUnderline';
 import { bus } from './panes';
-import { tables } from './richTables';
+import { cellBackspace, cellEnter, cellLineBelow, cellLists, cellTab } from './richCells';
+import { tableEnter, tables } from './richTables';
 import { breakHandler, tableBreaks } from './richBreaks';
 import { keep as keepChange, spans as changeSpans, subscribe as onChanges, undo as undoChange } from './review';
 import type { Span } from './review';
@@ -163,11 +164,12 @@ const extras = $prose(() => keymap({
   // ⌘U underlines the selected words (in the file, <u>words</u>). With nothing selected ⌘U hides the terminal (commands.ts).
   'Mod-u': (state, dispatch) => { const u = state.schema.marks.underline; return !!u && !state.selection.empty && toggleMark(u)(state, dispatch); },
   'Shift-Mod-x': (state, dispatch) => { const strike = state.schema.marks.strike_through; return !!strike && toggleMark(strike)(state, dispatch); }, // ⌘L copies the file's path (commands.ts)
-  Enter: (state, dispatch) => fenceEnter(state, dispatch) || fenceExit(state, dispatch) || slashFile(state, dispatch) || hashEnter(state, dispatch) || toggleEnter(state, dispatch) || taskEnter(state, dispatch),
-  'Mod-Enter': (state, dispatch) => toggleOpen(state, dispatch) || toggleTask(state, dispatch) || lineBelow(state, dispatch),
-  Backspace: (state, dispatch) => footnoteBackspace(state, dispatch) || hashBackspace(state, dispatch) || toggleBackspace(state, dispatch) || dropBlank(state, dispatch),
+  Enter: (state, dispatch) => fenceEnter(state, dispatch) || fenceExit(state, dispatch) || slashFile(state, dispatch) || tableEnter(state, dispatch) || cellEnter(state, dispatch) || hashEnter(state, dispatch) || toggleEnter(state, dispatch) || taskEnter(state, dispatch),
+  'Mod-Enter': (state, dispatch) => toggleOpen(state, dispatch) || toggleTask(state, dispatch) || cellLineBelow(state, dispatch) || lineBelow(state, dispatch),
+  Backspace: (state, dispatch) => footnoteBackspace(state, dispatch) || cellBackspace(state, dispatch) || hashBackspace(state, dispatch) || toggleBackspace(state, dispatch) || dropBlank(state, dispatch),
   // Only the notes the caret is on or the selection touches move; what is nested under them stays where it is (richIndent.ts).
-  Tab: indentNotes, 'Shift-Tab': outdentNotes,
+  // In a table they go from cell to cell, but for a bullet with the caret at its start (richCells.ts).
+  Tab: (state, dispatch) => cellTab(1)(state, dispatch) || indentNotes(state, dispatch), 'Shift-Tab': (state, dispatch) => cellTab(-1)(state, dispatch) || outdentNotes(state, dispatch),
   // ⌘K over selected words asks for an address to link them to; ⇧⌘V links them to the address on the clipboard.
   'Mod-k': (state, _dispatch, view) => !state.selection.empty && !!view && promptLink(view),
   'Shift-Mod-v': (state, _dispatch, view) => {
@@ -439,7 +441,7 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
     })
     // > makes a toggle here, so the preset's own rule for it (a quote) is left out; so is its heading rule, for the one in richHashes.ts,
     // and its rules for `code`, *italic* and **bold**, for richInline.ts (which also takes them typed in any order, and leaves 2 * 3 alone).
-    .use(commonmark.filter((plugin) => !([wrapInBlockquoteInputRule, wrapInHeadingInputRule, inlineCodeInputRule, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule] as MilkdownPlugin[]).includes(plugin))).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(tableBreaks).use(collapseLinks).use(hashMark).use(headingRule)
+    .use(commonmark.filter((plugin) => !([wrapInBlockquoteInputRule, wrapInHeadingInputRule, inlineCodeInputRule, emphasisStarInputRule, emphasisUnderscoreInputRule, strongInputRule] as MilkdownPlugin[]).includes(plugin))).use(tables).use(gfm.filter((plugin) => plugin !== strikethroughInputRule && plugin !== wrapInTaskListInputRule)).use(notion).use(underline).use(tableBreaks).use(cellLists).use(collapseLinks).use(hashMark).use(headingRule)
     .use(history).use(linkPaste).use(markdownPaste(relaxLists)).use(clipboard).use(listener).use(extras).use(pairs).use(inlineMarks).use(notionRules).use(emojiRule).use(symbolRules).use(arrows).use(clicks).use(tickMotion).use(cutLine).use(joinNotes).use(continueNumbers).use(hashes).use(imageView).use(imageDrops).use(motion).use(shift).use(drawnSelection).use(footnotes).use(caret).use(reviewMarks).use(findMarks)
     .create();
 

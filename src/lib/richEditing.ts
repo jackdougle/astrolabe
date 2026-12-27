@@ -438,6 +438,9 @@ export const caret = $prose(() => new Plugin({
       if (!view.hasFocus() || !view.editable || sel instanceof NodeSelection || sel instanceof CellSelection) { hide(); return; }
       let at: { left: number; top: number; bottom: number };
       try { at = view.coordsAtPos(sel.head); } catch { hide(); return; }
+      // Scrolled out of sight in a wide table's box.
+      const wide = view.domAtPos(sel.head).node.parentElement?.closest('.table-box')?.getBoundingClientRect();
+      if (wide && (at.left < wide.left - 1 || at.left > wide.right + 1)) { hide(); return; }
       const box = host.getBoundingClientRect();
       const x = Math.round(at.left - box.left) - 1;
       const y = at.top - box.top;
@@ -465,6 +468,7 @@ export const caret = $prose(() => new Plugin({
     const moving = () => { followUntil = performance.now() + 260; if (!following) following = requestAnimationFrame(follow); };
     view.dom.addEventListener('animationstart', moving);
     view.dom.addEventListener('transitionrun', moving);
+    view.dom.addEventListener('scroll', place, true); // a wide table's box (richTables.ts)
     const sizes = new ResizeObserver(sync);
     sizes.observe(view.dom);
     view.dom.addEventListener('focus', sync);
@@ -480,6 +484,7 @@ export const caret = $prose(() => new Plugin({
         document.fonts.removeEventListener('loadingdone', sync);
         view.dom.removeEventListener('animationstart', moving);
         view.dom.removeEventListener('transitionrun', moving);
+        view.dom.removeEventListener('scroll', place, true);
         cancelAnimationFrame(frame);
         cancelAnimationFrame(following);
         clearTimeout(blink);

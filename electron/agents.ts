@@ -84,7 +84,7 @@ const REFUSAL = /can['’]t help with this|safeguards flagged|safety measures th
 function detailOf(input: any): string | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const v = input.file_path ?? input.path ?? input.Path ?? input.notebook_path ?? input.command ?? input.CommandLine ?? input.pattern ?? input.query ?? input.url ?? input.description;
-  return typeof v === 'string' ? v.split('\n')[0].slice(0, 200) : undefined;
+  return typeof v === 'string' ? v.split('\n')[0].slice(0, 2000) : undefined;
 }
 
 /** A tool's name as the sidebar shows it. A connector's tool ("mcp__claude_ai_Gmail__search_threads") becomes the
@@ -180,7 +180,7 @@ const PROVIDERS: Record<ProviderId, Provider> = {
       else if (m.type === 'item.started' || m.type === 'item.completed') {
         const it = m.item ?? {};
         if (m.type === 'item.completed' && it.type === 'agent_message' && it.text) emit({ t: 'text', text: it.text, block: it.id ?? String(Math.random()) });
-        else if (m.type === 'item.started' && it.type === 'command_execution') emit({ t: 'tool', name: 'Shell', detail: String(it.command ?? '').slice(0, 200) });
+        else if (m.type === 'item.started' && it.type === 'command_execution') emit({ t: 'tool', name: 'Shell', detail: String(it.command ?? '').slice(0, 2000) });
         else if (m.type === 'item.completed' && it.type === 'file_change') for (const c of it.changes ?? []) emit({ t: 'tool', name: c.kind === 'add' ? 'Create' : c.kind === 'delete' ? 'Delete' : 'Edit', detail: c.path });
         else if (m.type === 'item.started' && it.type === 'web_search') emit({ t: 'tool', name: 'Web search', detail: it.query });
         else if (m.type === 'item.started' && it.type === 'mcp_tool_call') emit({ t: 'tool', name: `${it.server ?? ''} ${it.tool ?? ''}`.trim() });

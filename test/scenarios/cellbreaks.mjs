@@ -10,7 +10,7 @@ export default async function ({ page, type, run, work, shot }) {
   await page.evaluate((f) => window.__store.getState().openFile(f), path.join(work, 'notes', 'cells.md'));
   await page.waitForSelector('.rich td', { timeout: 10000 });
   await page.waitForTimeout(500);
-  console.log('breaks shown:', await page.evaluate(() => document.querySelectorAll('.rich td br[data-type="hardbreak"]').length), 'of', count(NOTE), '| literal <br>:', await page.evaluate(() => document.querySelector('.rich').textContent.includes('<br')));
+  console.log('breaks shown:', await page.evaluate(() => [...document.querySelectorAll('.rich td')].reduce((n, td) => n + td.querySelectorAll('p').length - 1 + td.querySelectorAll('br[data-type="hardbreak"]').length, 0)), 'of', count(NOTE), '| literal <br>:', await page.evaluate(() => document.querySelector('.rich').textContent.includes('<br')));
   console.log('opening changes nothing:', (await text()) === NOTE);
   await shot('cellbreaks');
   await page.locator('.rich tr').last().locator('td').last().click();

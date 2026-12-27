@@ -1,3 +1,4 @@
+import { moveWidths } from './tableWidths';
 import { previewKind } from '../../electron/preview';
 import { create } from 'zustand';
 import { api, appInfo, basename, tildify } from './api';
@@ -938,6 +939,7 @@ export const useStore = create<State>((set, get) => ({
     set({ panes: { ...get().panes, [id]: { ...p, title: name || undefined } } });
   },
   renamePath(from, to) {
+    moveWidths(from, to);
     const s = get();
     const move = (p: string) => (p === from || p.startsWith(from + '/') ? to + p.slice(from.length) : p);
     const panes: Record<string, Pane> = {};

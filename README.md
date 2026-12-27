@@ -93,6 +93,10 @@ Previews are read-only and limited to 128 MB. The usual 8 MB text limit applies 
 
 Markdown opens rendered, and ⇧⌘R switches to raw. Both views edit the same text. An edit in the rendered view only rewrites the blocks it touched, so the rest of the file stays exactly as it was written, and anything the rendered view can't show safely appears as an editable source block instead.
 
+Type `/table` on a line of its own and press Return for a table of three columns and three rows, or `/table 4x6` for four columns and six rows, the header counted. A table is no wider than the text: long cells wrap. One with too many columns to fit scrolls sideways by itself, and the note stays where it is. Drag the edge of a column to set its width; double-click the edge, or pick "Reset Column Widths" in the table's right-click menu, to go back to widths that fit the words. Markdown has no place for column widths, so Astrolabe keeps them on this computer and the file does not change.
+
+In a cell, ⌘↩ or ⇧↩ starts a new line, and `- ` at the start of a line makes it a bullet. Return then adds the next bullet, and Return on an empty one ends the list. ⇥ and ⇧⇥ at the start of a bullet nest it and bring it back out; anywhere else they go to the next and the previous cell. The file has each bullet as `<br>• text`, since a Markdown table's row has to be one line.
+
 - The line keys, bracket pairs and smooth caret work the same in both views.
 - `[] ` starts a to-do, `> ` a toggle and `" ` a quote. Typing a different marker at the start of a list item converts it, along with the items after it; on a new, empty item it converts just that one, so Enter under a bullet, `1. ` and Tab makes numbered sub-points (and the same for bullets under a number). Toggles stand apart: `> ` turns only that one note into a toggle, and what a toggle holds starts as bullets (or, for a toggle inside a numbered list, the next numbering style).
 - `` `code` ``, `**bold**`, `*italic*` and `~~strike~~` work typed in any order (code shows in the mono font at medium weight, the same size as the text): left to right, or the pair first and the words put inside it (the caret stays in the mark until you type the closer again or press →), or an opener added before words that already end in the closer. A single `~` stays a tilde, `snake_case` stays as it is, and so does `2 * 3 * 4`. ```` ``` ```` (with an optional language) then Enter makes a code block; ```` ``` ```` alone on its last line, then Enter, ends it.
@@ -138,6 +142,8 @@ Use `open_app` with `screenshot: true` to start. With screen permission the side
 macOS identifies the window that would take a click, even behind a pass-through overlay. Input goes directly to the intended process and requires that app in front. If an approval card interrupts an action, the agent has to look again and choose a new action. Drags stay in one window. The agent can middle-click, hold a key for up to five seconds and use shortcuts in the active keyboard layout. Reading or replacing plain text on the clipboard always asks separately, even with Accept all.
 
 The helper in `electron/computerMac.ts` uses two undocumented Core Graphics details to address a mouse event to a specific window. If a macOS update breaks mouse input, check delivery to an actual control before changing the helper. Run `node --test test/computer.test.mjs` and the `computeruse` and `agentasks` scenarios to check targeting, coordinates and permissions without sending input to your apps.
+
+What each step worked on (a path, a command, a search) is shown in full, over as many lines as it takes.
 
 "Edit", under the text box beside the model, lets the agent change files, which show up in an open file as changes to accept or reject. Click it for read only. The text is 2.5 points smaller than a note's, in the interface's sans; Settings, Fonts has "AI sidebar font".
 
