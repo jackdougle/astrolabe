@@ -23,6 +23,8 @@ Your own prompt is kept by default, Powerlevel10k included. Set `"prompt": "astr
 
 Tabs are named for the folder and the running program, like `~/project claude`. A tab's dot pulses while a command runs and stops when an agent is waiting on you. If a command finishes in a tab you aren't looking at, the whole tab glows once, softly, and keeps a green or red mark until you visit it.
 
+Paste or drop a picture into Claude Code or Codex and the agent gets the picture itself, shown as `[Image #1]`. Claude Code only opens files in folders it may read, so Astrolabe starts it with read access to `~/.astrolabe/pasted` and copies pictures from elsewhere there first. HEIC, TIFF and other formats the agents don't take are converted to PNG. Copies are deleted after two weeks.
+
 ## Layout
 
 The window has two areas side by side, the terminals and the editors, and they don't affect each other. Changing terminal tab leaves your files alone, and opening a file leaves your terminals alone.

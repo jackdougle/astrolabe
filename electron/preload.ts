@@ -68,11 +68,13 @@ const api = {
     confirmUnsaved: (name: string) => ipcRenderer.invoke('dialog:unsaved', name) as Promise<'save' | 'discard' | 'cancel'>,
     pick: (defaultPath?: string) => ipcRenderer.invoke('dialog:pickFiles', defaultPath) as Promise<string[]>,
     pathOf: (file: File) => webUtils.getPathForFile(file),
-    /** Saves pasted or dropped bytes that have no file on disk, and says where. */
     importImage: (noteDir: string, from: string) => ipcRenderer.invoke('fs:importImage', noteDir, from) as Promise<{ path?: string; error?: string }>,
     uploadImage: (command: string, file: string) => ipcRenderer.invoke('fs:uploadImage', command, file) as Promise<{ url?: string; error?: string }>,
     fileClosed: (command: string, file: string) => ipcRenderer.invoke('fs:fileClosed', command, file) as Promise<{ said?: string; error?: string }>,
+    /** Saves pasted or dropped bytes that have no file on disk, and says where. */
     savePasted: (name: string, data: Uint8Array) => ipcRenderer.invoke('fs:savePasted', name, data) as Promise<{ path?: string; error?: string }>,
+    /** Copies a picture on the disk to the same place. */
+    copyPasted: (from: string) => ipcRenderer.invoke('fs:copyPasted', from) as Promise<{ path?: string; error?: string }>,
   },
   shell: {
     commands: () => ipcRenderer.invoke('shell:commands'),

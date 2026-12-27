@@ -16,6 +16,8 @@ stripSessionMarkers(process.env);
 
 const DIST = path.join(__dirname, '..', 'dist');
 const CONFIG_DIR = process.env.ASTROLABE_CONFIG_DIR || path.join(os.homedir(), '.astrolabe');
+/** Copies of what was pasted or dropped with no file behind it, and of pictures handed to an agent. */
+const PASTED_DIR = path.join(CONFIG_DIR, 'pasted');
 const SETTINGS_FILE = path.join(CONFIG_DIR, 'settings.json');
 const STATE_FILE = path.join(CONFIG_DIR, 'state.json');
 const USER_SHELL = process.env.ASTROLABE_SHELL || os.userInfo().shell || process.env.SHELL || '/bin/zsh';
@@ -266,7 +268,12 @@ function spawnSession(wc: WebContents, id: string, opts: { cwd?: string; cols: n
   env.ASTROLABE_CONTEXT_HOOK = path.join(__dirname, 'editorContext.cjs');
   const command = 'node "$ASTROLABE_CONTEXT_HOOK"';
   const hook = { type: 'command', command };
-  env.ASTROLABE_CLAUDE_CONTEXT = JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [hook] }] } });
+  // Claude Code turns a pasted path into the picture only if the file is in a folder it may read. Otherwise the path
+  // stays as text, so it is given the one folder pasted pictures are kept in.
+  try { fs.mkdirSync(PASTED_DIR, { recursive: true, mode: 0o700 }); } catch {}
+  const permissions = { additionalDirectories: [PASTED_DIR] };
+  env.ASTROLABE_CLAUDE_CONTEXT = JSON.stringify({ permissions, hooks: { UserPromptSubmit: [{ hooks: [hook] }] } });
+  env.ASTROLABE_CLAUDE_PASTED = JSON.stringify({ permissions });
   env.ASTROLABE_CODEX_CONTEXT = `hooks.UserPromptSubmit=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`;
   const proc = pty.spawn(USER_SHELL, ['-l'], {
     name: 'xterm-256color',
@@ -1085,9 +1092,8 @@ function registerIpc() {
     const images = spec.images ?? [];
     if (!Array.isArray(images)) return false;
     if (images.length && spec.provider !== 'claude' && spec.provider !== 'codex') return false;
-    const pasted = path.join(CONFIG_DIR, 'pasted');
     for (const file of images) {
-      if (typeof file !== 'string' || path.dirname(file) !== pasted || !/\.(png|jpeg|webp|gif)$/.test(file)) return false;
+      if (typeof file !== 'string' || path.dirname(file) !== PASTED_DIR || !/\.(png|jpeg|webp|gif)$/.test(file)) return false;
       if (!(await fsp.lstat(file).then((st) => st.isFile(), () => false))) return false;
     }
     let cwd = typeof spec.cwd === 'string' ? expandHome(spec.cwd) : os.homedir();
@@ -1272,8 +1278,8 @@ function registerIpc() {
   });
   // Something pasted or dropped that is not a file on disk (a screenshot on the clipboard, a picture dragged out of
   // a browser) is saved here so that it has a path to hand to a program. Copies older than two weeks are cleared out.
-  ipcMain.handle('fs:savePasted', async (_e, name: string, data: Uint8Array) => {
-    const dir = path.join(CONFIG_DIR, 'pasted');
+  const keepPasted = async (name: string, data: Uint8Array): Promise<{ path?: string; error?: string }> => {
+    const dir = PASTED_DIR;
     try {
       await fsp.mkdir(dir, { recursive: true });
       const old = Date.now() - 14 * 86400_000;
@@ -1289,6 +1295,24 @@ function registerIpc() {
       }
       return { error: 'Could not find a free name for it.' };
     } catch (err: any) { return { error: String(err?.message ?? err) }; }
+  };
+  ipcMain.handle('fs:savePasted', (_e, name: string, data: Uint8Array) => keepPasted(name, data));
+  // A picture elsewhere on the disk, copied to where Claude Code may read it. Agents take PNG, JPEG, GIF and WebP;
+  // the other kinds (an iPhone's HEIC, a TIFF) become PNG on the way.
+  ipcMain.handle('fs:copyPasted', async (_e, from: string) => {
+    if (typeof from !== 'string' || !path.isAbsolute(from) || !PICTURE.test(from)) return { error: 'Not a picture.' };
+    if (/\.(png|jpe?g|gif|webp)$/i.test(from)) {
+      if (path.dirname(from) === PASTED_DIR) return { path: from }; // already there
+      try { return await keepPasted(path.basename(from), await fsp.readFile(from)); }
+      catch (err: any) { return { error: String(err?.message ?? err) }; }
+    }
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'astrolabe-picture-'));
+    try {
+      const png = path.join(tmp, 'picture.png');
+      await new Promise<void>((resolve, reject) => execFile('/usr/bin/sips', ['-s', 'format', 'png', from, '--out', png], { timeout: 20000 }, (err) => (err ? reject(err) : resolve())));
+      return await keepPasted(path.basename(from, path.extname(from)) + '.png', await fsp.readFile(png));
+    } catch { return { error: 'Could not convert it to PNG.' }; }
+    finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
   });
   // A picture put into a note from somewhere else on the disk is copied into `attachments` beside the note, so the
   // note's folder holds everything the note shows. The same picture brought in twice is kept once.

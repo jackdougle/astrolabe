@@ -44,6 +44,8 @@ fi
 # The per-window hook requires embedded Codex. Select it explicitly to skip the daemon fallback warning.
 aliases[codex]="\${aliases[codex]:-codex}"' --no-daemon -c "$ASTROLABE_CODEX_CONTEXT"'
 aliases[claude]="\${aliases[claude]:-claude}"' --settings "$ASTROLABE_CLAUDE_CONTEXT"'
+# claudex runs Claude Code on other models. It gets only the folder pasted pictures are kept in.
+(( $+functions[claudex] || $+commands[claudex] )) && aliases[claudex]="\${aliases[claudex]:-claudex}"' --settings "$ASTROLABE_CLAUDE_PASTED"'
 
 __astrolabe_b64() { builtin print -rn -- "$1" | command base64 | command tr -d '\\n' }
 

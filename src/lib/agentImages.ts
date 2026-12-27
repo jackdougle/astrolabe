@@ -5,6 +5,17 @@ export function acceptsImagePaste(pane: TermPane) {
   return pane.running && !pane.atPrompt && ['claude', 'codex', 'claudex'].includes(appName(pane.command));
 }
 
+/** The path to paste so that the agent attaches the picture. An agent leaves a path it cannot use as plain text: Claude
+ *  Code when the file is outside the folders it may read (the one it was started in, and the one pasted pictures are
+ *  kept in), and either agent when it does not know the format. Such a picture is handed over as a copy in the
+ *  paste folder, as a PNG if need be. */
+export async function agentImagePath(pane: TermPane, path: string) {
+  if (/\.svg$/i.test(path)) return path;
+  const readable = appName(pane.command) === 'codex' || path.startsWith(pane.cwd.replace(/\/$/, '') + '/');
+  if (readable && /\.(png|jpe?g|gif|webp)$/i.test(path)) return path;
+  return (await api.fs.copyPasted?.(path))?.path ?? path; // (missing until the app itself is relaunched)
+}
+
 /** A copied image can carry its source URL too. Preserve ordinary text copied with a bitmap
  *  (e.g. a selection in a spreadsheet), but prefer the pixels over a URL. */
 export function imagePaste(data: DataTransfer) {

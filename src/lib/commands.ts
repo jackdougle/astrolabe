@@ -1,7 +1,7 @@
 import { previewKind } from '../../electron/preview';
 import * as monaco from 'monaco-editor';
 import { cycleModel, cycleProvider, newChat as newAgentChat, setOpen as setAgentOpen, useChat } from './agent';
-import { acceptsImagePaste } from './agentImages';
+import { acceptsImagePaste, agentImagePath } from './agentImages';
 import { api, appInfo, basename, dirname, joinPath } from './api';
 import { GRAPH, graphRoot, isGraph } from './graph';
 import { leaves } from './layout';
@@ -181,10 +181,10 @@ export async function uploadNoteImages(file: string) {
 }
 /** An agent recognizes one image per bracketed paste. Joining several paths or mixing in
  *  the text of another file turns the whole paste into ordinary prompt text. */
-function insertFiles(pane: TermPane, paths: string[], contents = '') {
+async function insertFiles(pane: TermPane, paths: string[], contents = '') {
   const session = getSession(pane.id);
   if (acceptsImagePaste(pane)) {
-    for (const path of paths.filter(isImage)) session?.paste(shellEscape(path));
+    for (const path of paths.filter(isImage)) session?.paste(shellEscape(await agentImagePath(pane, path)));
     paths = paths.filter((path) => !isImage(path));
   }
   const text = (paths.length ? paths.map(shellEscape).join(' ') + ' ' : '') + contents;
@@ -199,7 +199,7 @@ export function attachPaths(paths: string[], paneId?: string, at?: { x: number; 
   const pane = paneId ? S().panes[paneId] : activePane();
   if (!paths.length || !pane) return;
   if (pane.kind === 'terminal') {
-    insertFiles(pane, paths);
+    void insertFiles(pane, paths);
   } else if (pane.active) {
     bus.emit('editor.attach', { pane: pane.id, paths, at });
   }
@@ -268,7 +268,7 @@ export async function dropEntries(paths: string[], paneId: string, at?: { x: num
     const res = isImage(path) || (kind && kind !== 'delimited') ? null : await api.fs.readFile(path);
     if (res?.text != null) texts.push(res.text.replace(/\r?\n$/, '')); else whole.push(path);
   }
-  insertFiles(pane, whole, texts.join('\n'));
+  await insertFiles(pane, whole, texts.join('\n'));
   S().focusPane(paneId);
   focusPane(paneId);
 }
