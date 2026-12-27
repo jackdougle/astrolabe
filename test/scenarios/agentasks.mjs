@@ -18,7 +18,9 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   if (m.type === 'control_request') { if (m.request.mode) require('fs').appendFileSync(${JSON.stringify(path.join(cfg, 'told.txt'))}, m.request.mode + '\\n'); out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [] } } }); return; }
   const text = m.message.content.at(-1).text;
   const list = JSON.parse(text.split('@@').at(-2));
-  const got = await Promise.all(list.map(ask));
+  const got = [];
+  if (list[0]?.serial) { for (const request of list) got.push(await ask(request)); }
+  else got.push(...await Promise.all(list.map(ask)));
   out({ type: 'assistant', message: { id: 'x', content: [{ type: 'tool_use', name: 'mcp__claude_ai_Gmail__search_threads', input: { query: 'from:sam' } }, { type: 'text', text: JSON.stringify(got.map((g) => g.response ?? g.error), (k, v) => (k === 'data' ? v.length : v)) }] } });
   out({ type: 'result', subtype: 'success', session_id: 's1' });
 }).on('close', () => process.exit(0));

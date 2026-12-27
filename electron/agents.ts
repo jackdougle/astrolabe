@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
+import { computerBridge } from './computerBridge';
 import { computerServer, type Question } from './computer';
 
 export type ProviderId = 'claude' | 'codex' | 'antigravity' | 'cursor';
@@ -391,7 +392,7 @@ function detailOfStatus(text: string) {
   } catch { return text.split('\n').find((l) => l.trim())?.slice(0, 160); }
 }
 
-interface Turn { child: ChildProcess; wc: WebContents; send: (e: AgentEvent) => void; asks: Map<string, { rule?: string; settle: (ok: boolean) => void }>; allowed: Set<string>; over: boolean; spec: TurnSpec }
+interface Turn { bridge?: ReturnType<typeof computerBridge>; child: ChildProcess; wc: WebContents; send: (e: AgentEvent) => void; asks: Map<string, { rule?: string; alwaysAsk?: boolean; settle: (ok: boolean) => void }>; allowed: Set<string>; over: boolean; spec: TurnSpec }
 const turns = new Map<string, Turn>();
 
 const HOOK_GRACE = 400; // ms
@@ -400,16 +401,16 @@ function askUser(turn: Turn, q: Question, id: string = randomUUID()): Promise<bo
   if (turn.over) return Promise.resolve(false);
   if (q.rule && (turn.allowed.has(q.rule) || (turn.spec.all && q.rule.startsWith('computer:')))) return Promise.resolve(true);
   return new Promise((resolve) => {
-    turn.asks.set(id, { rule: q.rule, settle: (ok) => { if (turn.asks.delete(id)) { turn.send({ t: 'asked', id, ok }); resolve(ok); } } });
+    turn.asks.set(id, { rule: q.rule, alwaysAsk: q.alwaysAsk, settle: (ok) => { if (turn.asks.delete(id)) { turn.send({ t: 'asked', id, ok }); resolve(ok); } } });
     // Claude Code asks the user's own hooks at the same moment. One that answers straight away should not flash a card.
-    setTimeout(() => { if (turn.asks.has(id)) show(); }, q.rule?.startsWith('computer:') ? 0 : HOOK_GRACE);
+    setTimeout(() => { if (turn.asks.has(id)) show(); }, q.alwaysAsk || q.rule?.startsWith('computer:') ? 0 : HOOK_GRACE);
   });
   function show() {
     turn.send({ t: 'ask', id, ...q });
     const win = turn.wc.isDestroyed() ? null : BrowserWindow.fromWebContents(turn.wc);
     if (!win || win.isFocused() || process.env.ASTROLABE_TEST) return;
     // While Claude uses other apps this window is behind them, so it comes forward to ask; otherwise the Dock says so.
-    if (q.rule?.startsWith('computer:')) { win.show(); app.focus({ steal: true }); } else app.dock?.bounce('critical');
+    if (q.alwaysAsk || q.rule?.startsWith('computer:')) { win.show(); app.focus({ steal: true }); } else app.dock?.bounce('critical');
   }
 }
 
@@ -432,11 +433,12 @@ export function setTurnMode(wc: WebContents, turnId: string, mode: { edit: boole
   if (!turn || turn.wc !== wc || turn.over || turn.spec.provider !== 'claude') return;
   Object.assign(turn.spec, mode);
   if (turn.child.stdin?.writable) turn.child.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'set_permission_mode', mode: modeOf(mode) } }) + '\n');
-  if (mode.all) for (const ask of [...turn.asks.values()]) ask.settle(true);
+  if (mode.all) for (const ask of [...turn.asks.values()]) if (!ask.alwaysAsk) ask.settle(true);
 }
 
 function endAsks(turn: Turn) {
   turn.over = true;
+  turn.bridge?.close();
   for (const ask of [...turn.asks.values()]) ask.settle(false);
 }
 
@@ -459,8 +461,7 @@ export function questionOf(r: any): Question {
 }
 
 /** Answers what Claude Code asks for while it runs: permission for a tool, and calls to the computer-use tools. */
-function answerer(turn: Turn, spec: TurnSpec) {
-  const computer = computerServer({ ask: (q) => askUser(turn, q), allowed: () => [...turn.allowed], over: () => turn.over });
+function answerer(turn: Turn, spec: TurnSpec, computer: ReturnType<typeof computerServer>) {
   const write = (o: unknown) => { if (turn.child.stdin?.writable) turn.child.stdin.write(JSON.stringify(o) + '\n'); };
   const permit = async (id: string, r: any) => {
     const yes = { behavior: 'allow', updatedInput: r.input ?? {} };
@@ -502,15 +503,33 @@ export function startTurn(wc: WebContents, turnId: string, spec: TurnSpec, env: 
   const send = (e: AgentEvent) => { if (!wc.isDestroyed()) wc.send('agent:event', turnId, e); };
   const state: TurnState = { streamed: new Set(), lastText: '' };
   let child: ChildProcess;
+  let turn: Turn;
+  const provider = spec.provider;
+  // Never transfer an app or screen grant to another model provider when the user switches.
+  const prefix = provider === 'claude' ? 'computer:' : 'computer:' + provider + ':';
+  const computer = computerServer({
+    agent: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', antigravity: 'Antigravity' }[provider],
+    acceptAll: () => provider === 'claude' && !!turn.spec.all,
+    ask: q => askUser(turn, { ...q, rule: q.rule?.replace(/^computer:/,prefix) }),
+    allowed: () => [...turn.allowed].filter(rule => rule.startsWith(prefix)).map(rule => 'computer:' + rule.slice(prefix.length)),
+    over: () => !turn || turn.over,
+  });
+  let bridge: Turn['bridge'];
   try {
-    child = spawn(p.bin, p.args(spec), { cwd: spec.cwd, env: { ...env.base(), PATH: env.path(), NO_COLOR: '1', TERM: 'dumb' }, stdio: [p.talks ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const args = p.args(spec);
+    if (process.platform === 'darwin' && (provider === 'codex' || provider === 'cursor')) {
+      bridge = computerBridge(provider,computer);
+      args.unshift(...bridge.flags);
+    }
+    child = spawn(p.bin, args, { cwd: spec.cwd, env: { ...env.base(), PATH: env.path(), NO_COLOR: '1', TERM: 'dumb' }, stdio: [p.talks ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
   } catch (err) {
+    bridge?.close();
     send({ t: 'done', error: String((err as Error).message) });
     return;
   }
-  const turn: Turn = { child, wc, send, asks: new Map(), allowed: new Set(spec.allowed), over: false, spec };
+  turn = { child, bridge, wc, send, asks: new Map(), allowed: new Set(spec.allowed), over: false, spec };
   turns.set(turnId, turn);
-  const answer = p.talks ? answerer(turn, spec) : null;
+  const answer = p.talks ? answerer(turn, spec, computer) : null;
   if (p.talks) {
     child.stdin!.on('error', () => {}); // it went away: 'close' says why
     void writeMessage(child, spec).catch((err: Error) => { state.failed = 'Could not attach image: ' + err.message; child.kill(); });
