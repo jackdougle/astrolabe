@@ -71,7 +71,7 @@ The keyboard button at the bottom of the navigator lists every hotkey, and you c
 | ⌘G | The graph |
 | ⌘R | AI sidebar, open or closed. Opened with text selected in a note, the text comes along to ask about |
 | ⇧⌘B | Hide or show the top bar (the window's buttons go with it) |
-| ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom) |
+| ⌘0 | Light mode on or off. Going back restores the dark theme you had (⌥⌘0 resets zoom). Light themes draw all text heavier, since dark letters look thinner than pale ones at the same weight |
 | ⇧⌘R | Rendered or raw view for Markdown, CSV and TSV |
 | ⌘F | Find in the note, file or terminal you're in: every match is marked and counted, Enter and ⇧Enter step through them, ⌘F again (or Esc) closes |
 | ⌘K, ⇧⌘C | Clear the terminal, copy the last block's output |

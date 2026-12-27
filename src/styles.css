@@ -67,10 +67,12 @@ body.is-resizing .pane, body.is-resizing .sidebar-slot, body.is-resizing .sideba
 .app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The window's tint, in two shades at one opacity: the terminals' (and the tab row's, with the stars) and the editors'
    and side panels', a step off it. src/lib/termGround.ts cuts the two layers to complementary shapes. */
-/* Dark words on a pale ground look thinner, so on a light theme every weight in this file goes up by 100
+/* Dark words on a pale ground look thinner, so on a light theme every weight in this file goes up by 200
    (the terminals and the code editor do their own: lightBoost and codeWeight in src/lib/store.ts). */
 :root { --heavier: 0; }
-html[data-theme="light"] { --heavier: 100; }
+html[data-theme="light"] { --heavier: 200; }
+/* What you type is semibold already, so its font runs out of weights first: a hairline outline does the rest. */
+html[data-theme="light"] .cmd-input { -webkit-text-stroke-width: 0.15px; }
 :root { --side-bg: var(--bg-deep); }
 html[data-theme="light"] { --side-bg: color-mix(in srgb, var(--bg) 98%, var(--text)); }
 .ground { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
@@ -1195,6 +1197,8 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-md ul, .agent-md ol { padding-left: 1.4em; }
 .agent-md li { margin: 0.15em 0; }
 .agent-md h1, .agent-md h2, .agent-md h3, .agent-md h4 { font-size: 1.08em; font-weight: calc(650 + var(--heavier)); margin: 0.9em 0 0.4em; }
+/* The sidebar's sans stops at 700, which is what its plain text is on a light theme: bold gets a thin outline to stay bolder. */
+html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-text-stroke-width: 0.25px; letter-spacing: 0.01em; }
 .agent-md a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); cursor: pointer; }
 .agent-md code { font: calc(500 + var(--heavier)) 0.92em var(--mono); padding: 0.05em 0.3em; border-radius: 3px; background: color-mix(in srgb, var(--surface) 80%, transparent); }
 .agent-md pre { padding: 8px 10px; border-radius: 6px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }

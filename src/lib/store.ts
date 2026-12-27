@@ -292,12 +292,14 @@ export const termWeight = (s: Settings) => String(baseTermWeight(s) + lightBoost
 
 /** What programs print: regular to semibold, medium unless chosen otherwise. Bold text stays bold (700). */
 const baseOutputWeight = (s: Settings) => Math.min(600, Math.max(400, Math.round((Number(s.outputWeight) || 500) / 100) * 100));
-export const outputWeight = (s: Settings) => String(baseOutputWeight(s) + lightBoost(s));
+export const outputWeight = (s: Settings) => String(Math.min(800, baseOutputWeight(s) + lightBoost(s)));
+/** Bold in the terminals: a step above the plain text on light themes too (main.tsx outlines the letters there, bold ones more). */
+export const boldWeight = (s: Settings) => (getTheme(s.theme).dark ? '700' : '900');
 /** The weight chosen in the settings, without the light-theme boost (what the palette shows). */
 export const chosenOutputWeight = (s: Settings) => baseOutputWeight(s);
 
-/** Code and raw notes in the editor: regular, and medium on a light theme (styles.css's --heavier does the same for the rest). */
-export const codeWeight = (s: Settings) => (getTheme(s.theme).dark ? '400' : '500');
+/** Code and raw notes in the editor: regular, and semibold on a light theme (styles.css's --heavier does the same for the rest). */
+export const codeWeight = (s: Settings) => (getTheme(s.theme).dark ? '400' : '600');
 
 /** The folder new terminal tabs open in. */
 export function startDir(s: Settings = useStore.getState().settings) {

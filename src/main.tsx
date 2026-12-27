@@ -31,6 +31,22 @@ Object.defineProperty(CanvasRenderingContext2D.prototype, 'font', {
   set(value: string) { fontProp.set!.call(this, typeof value === 'string' ? value.trim() : value); },
 });
 
+// The same renderer draws dark letters about a tenth thinner than pale ones, and Commit Mono stops at 700, so on a light
+// theme weight alone leaves a terminal's text hardly heavier than on a dark one. A hairline outline in the letter's own
+// colour makes up the rest, twice as thick for bold (900 there, see boldWeight). Only xterm draws from the ideographic
+// baseline; icons and emoji stay as they are. Each glyph is drawn once and kept, so this costs nothing while scrolling.
+const fillText = CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+  fillText.call(this, text, x, y, ...rest);
+  if (this.textBaseline !== 'ideographic' || document.documentElement.dataset.theme !== 'light' || /\p{Co}|\p{Extended_Pictographic}/u.test(text)) return;
+  this.save();
+  this.strokeStyle = this.fillStyle;
+  this.lineJoin = 'round';
+  this.lineWidth = (parseFloat(/([\d.]+)px/.exec(this.font)?.[1] ?? '0') || 0) * (/\b900\b/.test(this.font) ? 0.05 : 0.025);
+  if (this.lineWidth) this.strokeText(text, x, y, ...rest);
+  this.restore();
+};
+
 async function boot() {
   await Promise.all([loadAppInfo(), loadHandoff()]);
   // The terminal measures its cell size from the font, so the font has to be ready first.

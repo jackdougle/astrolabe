@@ -9,7 +9,7 @@ import { api, appInfo, formatDuration, joinPath, tildify } from './api';
 import { carried, carry } from './handoff';
 import { monoFont, pushHistory, refreshFiles } from './monaco';
 import { bus } from './panes';
-import { outputWeight, scrollSpeed, useStore } from './store';
+import { boldWeight, outputWeight, scrollSpeed, useStore } from './store';
 import { findColor, getTheme, mix as mixHex, xtermTheme, termContrast } from './themes';
 import { seedOf } from './find';
 import type { Finder, Found } from './find';
@@ -161,7 +161,7 @@ export class TermSession {
       allowProposedApi: true,
       fontFamily: monoFont(), fontSize: st.settings.fontSize, lineHeight: 1.32,
       // Output keeps the weights its program asks for: plain text (a setting: regular, medium or semibold), and bold where marked.
-      fontWeight: outputWeight(st.settings) as FontWeight, fontWeightBold: '700',
+      fontWeight: outputWeight(st.settings) as FontWeight, fontWeightBold: boldWeight(st.settings) as FontWeight,
       cursorBlink: true, cursorStyle: 'bar', cursorWidth: 2, cursorInactiveStyle: 'none', allowTransparency: true,
       scrollback: 20000, scrollSensitivity: scrollSpeed(st.settings), fastScrollSensitivity: scrollSpeed(st.settings) * 4, macOptionClickForcesSelection: true, drawBoldTextInBrightColors: false,
       theme: xtermTheme(getTheme(st.settings.theme)), minimumContrastRatio: termContrast(getTheme(st.settings.theme)),
@@ -442,6 +442,7 @@ export class TermSession {
     this.term.options.minimumContrastRatio = termContrast(getTheme(themeId ?? st.settings.theme));
     this.term.options.fontSize = st.settings.fontSize;
     this.term.options.fontWeight = outputWeight(st.settings) as FontWeight;
+    this.term.options.fontWeightBold = boldWeight(st.settings) as FontWeight;
     this.term.options.scrollSensitivity = scrollSpeed(st.settings);
     this.term.options.fastScrollSensitivity = scrollSpeed(st.settings) * 4;
     const family = monoFont();
