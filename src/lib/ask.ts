@@ -5,7 +5,7 @@
 
 import { appInfo, basename, dirname, tildify } from './api';
 import { getSession } from './termSession';
-import { send, setOpen } from './agent';
+import { send, setOpen, type Quote } from './agent';
 import { appName, projectRoot, startDir, TermPane, useStore } from './store';
 
 /** How each known agent program takes a first message, and which of the words it was started with are worth keeping
@@ -81,10 +81,39 @@ function quote(text: string) {
   return `$'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t').replace(/[\x00-\x1f\x7f]/g, '')}'`;
 }
 
-/** The message: the question, then the passage and where it is from. */
-export function message(question: string, passage: string, path: string, lines?: [number, number]) {
-  const where = lines ? (lines[0] === lines[1] ? `line ${lines[0]} of ${tildify(path)}` : `lines ${lines[0]}–${lines[1]} of ${tildify(path)}`) : tildify(path);
-  return `${question.trim()}\n\nThis is about the following passage from ${where}:\n\n"""\n${passage.replace(/\s+$/, '')}\n"""`;
+/** How much of the note goes along with a passage, on each side of it. */
+const AROUND_CHARS = 800;
+const AROUND_LINES = 15;
+
+/** A passage as it goes to the agent: where it is in the file, and the lines around it, read from the buffer (typing
+ *  not saved yet included). `rough` lines are those of the whole blocks holding it (rendered view), narrowed here. */
+export function quoteOf(passage: string, path: string, file: string[], lines?: [number, number], rough = false): Quote {
+  if (!lines) return { passage, path };
+  let [from, to] = lines;
+  if (rough) {
+    // Markdown marks can keep the shown words from matching the file: then the blocks' lines stand.
+    const picked = passage.split('\n').map((l) => l.trim()).filter(Boolean);
+    const find = (want: string | undefined, a: number, b: number) => { for (let n = a; want && n <= b; n++) if (file[n - 1]?.includes(want)) return n; return 0; };
+    from = find(picked[0], from, to) || from;
+    to = find(picked[picked.length - 1], from, to) || to;
+  }
+  let a = from, b = to;
+  for (let used = 0; a > 1 && from - a < AROUND_LINES && (used += file[a - 2].length) <= AROUND_CHARS;) a -= 1;
+  for (let used = 0; b < file.length && b - to < AROUND_LINES && (used += file[b].length) <= AROUND_CHARS;) b += 1;
+  while (a < from && !file[a - 1].trim()) a += 1;
+  while (b > to && !file[b - 1].trim()) b -= 1;
+  const text = file.slice(a - 1, b).join('\n');
+  const useful = text.length <= 4 * AROUND_CHARS && text.trim() !== passage.trim();
+  return { passage, path, lines: [from, to], context: useful ? { text, from: a, to: b } : undefined };
+}
+
+const span = (from: number, to: number) => (from === to ? `line ${from}` : `lines ${from}–${to}`);
+
+/** The message: the question, then the passage, where it is from and what is around it. */
+export function message(question: string, { passage, path, lines, context }: Quote) {
+  const where = lines ? `${span(...lines)} of ${tildify(path)}` : tildify(path);
+  const around = context ? `\n\nFor context, this is ${span(context.from, context.to)} of the file, which includes the passage:\n\n"""\n${context.text}\n"""` : '';
+  return `${question.trim()}\n\nThis is about the following passage from ${where}:\n\n"""\n${passage.replace(/\s+$/, '')}\n"""${around}`;
 }
 
 /** The whole command line for asking `agent`. */
@@ -94,9 +123,9 @@ export function commandFor(agent: Chosen, text: string) {
 }
 
 /** Asks about a passage in the AI sidebar, opening it if it is closed. The keyboard stays in the note. */
-export function askAgent(question: string, passage: string, path: string, lines?: [number, number]) {
+export function askAgent(question: string, quote: Quote) {
   setOpen(true);
-  void send(question, { passage, path, lines });
+  void send(question, quote);
 }
 
 /** Opens a terminal tab in `cwd` and runs `cmd` there once its shell is up. */

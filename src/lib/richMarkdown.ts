@@ -369,7 +369,7 @@ const linkPaste = $prose(() => new Plugin({
   },
 }));
 
-export interface RichHandle { footnote(): void; sortFootnotes(): void; focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; readOnly: boolean }
+export interface RichHandle { footnote(): void; sortFootnotes(): void; focus(): void; focusEnd(): void; destroy(): void; insertMarkdown(md: string, at?: { x: number; y: number }): void; finder(report: (f: Found) => void): Finder; linesOf(range: Range): [number, number] | undefined; readOnly: boolean }
 
 /** The language tag of a block shown as its Markdown source, for text the rendered view has no way to show. */
 const SOURCE = 'astrolabe:source';
@@ -931,6 +931,24 @@ export async function mountRich(root: HTMLElement, model: monacoNs.editor.ITextM
 
   return {
     get readOnly() { return readOnly; },
+    linesOf(range: Range): [number, number] | undefined {
+      save(); // what was typed a moment ago has to be in the file's text first
+      if (topNodes().length !== segs.reduce((n, seg) => n + seg.nodes.length, 0)) return;
+      const from = view.posAtDOM(range.startContainer, range.startOffset);
+      const to = view.posAtDOM(range.endContainer, range.endOffset);
+      let line = 1 + front.split('\n').length - 1;
+      let pos = 0;
+      let found: [number, number] | undefined;
+      for (const seg of segs) {
+        const last = line + seg.src.replace(/\s+$/, '').split('\n').length - 1;
+        for (const node of seg.nodes) {
+          if (pos + node.nodeSize > from && pos < to) found = [found?.[0] ?? line, last];
+          pos += node.nodeSize;
+        }
+        line += seg.src.split('\n').length - 1;
+      }
+      return found;
+    },
     footnote() { insertFootnote(view); },
     /** The footnotes in the order of their numbers, without an undo step (for the printed copy). */
     sortFootnotes() { const tr = sortFootnotes(view.state); if (tr) view.dispatch(tr.setMeta('addToHistory', false)); },

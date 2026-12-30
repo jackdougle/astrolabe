@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { askAgent } from '../lib/ask';
+import { askAgent, quoteOf } from '../lib/ask';
 import { setQuote } from '../lib/agent';
 import type { monaco } from '../lib/monaco';
 
@@ -14,9 +14,11 @@ const HIGHLIGHT = 'astrolabe-ask';
 const BOX_H = 34;
 const BOX_W = 320;
 
-export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }: {
+export function AskBox({ editor, rich, rendered, loaded, path, active, toNote, linesOf }: {
   editor: React.RefObject<monaco.editor.IStandaloneCodeEditor | null>; rich: React.RefObject<HTMLDivElement | null>;
   rendered: boolean; loaded: number; path: string; /** The editor has the keyboard. */ active: boolean; toNote: () => void;
+  /** The file's lines a selection in the rendered view comes from. */
+  linesOf: (range: Range) => [number, number] | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -59,6 +61,9 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
     if (!from || !to || !first || !dom) return null;
     return { passage, lines: [sel.startLineNumber, endLine], left: dom.left + from.left, top: dom.top + first.top, bottom: dom.top + to.top + to.height };
   };
+
+  /** The selection as it goes to the agent. Worked out only when it is taken, not as the box follows it around. */
+  const quoted = (p: Picked) => quoteOf(p.passage, path, editor.current?.getModel()?.getLinesContent() ?? [], p.range ? linesOf(p.range) : p.lines, !!p.range);
 
   /** Puts the box under the selection (over it when there is no room below), or away. */
   const place = () => {
@@ -136,7 +141,7 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
     const grab = () => {
       if (!active) return;
       const p = read();
-      if (p) { setQuote({ passage: p.passage, path, lines: p.lines }); dismissed.current = p.passage; setAt(null); }
+      if (p) { setQuote(quoted(p)); dismissed.current = p.passage; setAt(null); }
     };
     window.addEventListener('agent:grab', grab);
     return () => window.removeEventListener('agent:grab', grab);
@@ -166,7 +171,7 @@ export function AskBox({ editor, rich, rendered, loaded, path, active, toNote }:
             e.preventDefault();
             const p = held.current;
             if (!p || !question.trim()) return;
-            askAgent(question, p.passage, path, p.lines);
+            askAgent(question, quoted(p));
             setQuestion('');
             back();
           }

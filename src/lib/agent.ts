@@ -20,7 +20,7 @@ export const PROVIDERS: { id: ProviderId; name: string; short: string; logo: str
 export const providerName = (id: ProviderId) => PROVIDERS.find((p) => p.id === id)?.name ?? id;
 
 /** A passage of a note a message is about. */
-export interface Quote { passage: string; path: string; lines?: [number, number] }
+export interface Quote { passage: string; path: string; lines?: [number, number]; context?: { text: string; from: number; to: number } }
 /** A question the agent is waiting on (Claude Code's permission questions, and computer use's). `rule` is what "for this
  *  chat" allows, `scope` the same in words. */
 export interface Ask { kind: 'ask'; id: string; title: string; detail?: string; rule?: string; scope?: string; answer?: 'once' | 'chat' | 'no' }
@@ -371,7 +371,7 @@ function fileInFront() {
 /** The plain words of a message, for handing the conversation to a provider that did not see it. */
 function plain(m: Msg) {
   if (m.flagged) return '';
-  if (m.role === 'user') return m.quote ? passageMessage(m.text ?? '', m.quote.passage, m.quote.path, m.quote.lines) : m.text ?? '';
+  if (m.role === 'user') return m.quote ? passageMessage(m.text ?? '', m.quote) : m.text ?? '';
   return (m.items ?? []).map((i) => (i.kind === 'text' ? i.text : i.kind === 'ask' ? (i.answer === 'no' ? `[not allowed: ${i.title}]` : '') : i.kind === 'note' ? '' : `[used ${i.name}${i.detail ? `: ${i.detail}` : ''}]`)).concat(m.stopped ? '[the user stopped this reply here]' : []).join('\n').trim() || (m.error ? `[error: ${m.error}]` : '');
 }
 

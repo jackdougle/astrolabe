@@ -435,6 +435,7 @@ export function EditorPane({ pane, active }: { pane: EditorPaneState; active: bo
         onClose={() => { setFinding(false); focusNow(); }} />}
       {text && <WordCount editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
       {text && <AskBox editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} path={file.path} active={active}
+        linesOf={(range) => richHandle.current?.linesOf(range)}
         toNote={() => { if (renderedRef.current && richHandle.current) richHandle.current.focus(); else editorRef.current?.focus(); }} />}
       {text && <ChangesBar pane={pane.id} editor={editorRef} rich={richRef} rendered={rendered} loaded={loaded} />}
     </div>
