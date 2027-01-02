@@ -25,6 +25,10 @@ Tabs are named for the folder and the running program, like `~/project claude`. 
 
 Paste or drop a picture into Claude Code or Codex and the agent gets the picture itself, shown as `[Image #1]`. Claude Code only opens files in folders it may read, so Astrolabe starts it with read access to `~/.astrolabe/pasted` and copies pictures from elsewhere there first. HEIC, TIFF and other formats the agents don't take are converted to PNG. Copies are deleted after two weeks.
 
+In Astrolabe's zsh, `codex` starts with live web search and `claude` with WebSearch and Claude in Chrome. Both get the sidebar's Mac controls and an isolated headless browser, as does `cursor-agent` (also `agent` when it points to Cursor). The browser uses Playwright, Node 20 or newer and an installed Chrome. It starts signed out. Use Claude in Chrome for your signed-in tabs. Antigravity keeps its own browser and connectors.
+
+Astrolabe asks separately about the screen and each app. Access lasts until that agent disconnects. Clipboard access asks every time. The extra tools are local to the shell and leave your agent settings alone.
+
 ## Layout
 
 The window has two areas side by side, the terminals and the editors, and they don't affect each other. Changing terminal tab leaves your files alone, and opening a file leaves your terminals alone.

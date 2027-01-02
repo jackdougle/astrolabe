@@ -8,6 +8,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { terminalTools } from './terminalTools';
 import { installZshIntegration, shellEnv, stripSessionMarkers } from './shell';
 import { answerAsk, checkProvider, isProvider, setTurnMode, startTurn, stopTurn, stopTurnsOf } from './agents';
 
@@ -275,13 +276,22 @@ function spawnSession(wc: WebContents, id: string, opts: { cwd?: string; cols: n
   env.ASTROLABE_CLAUDE_CONTEXT = JSON.stringify({ permissions, hooks: { UserPromptSubmit: [{ hooks: [hook] }] } });
   env.ASTROLABE_CLAUDE_PASTED = JSON.stringify({ permissions });
   env.ASTROLABE_CODEX_CONTEXT = `hooks.UserPromptSubmit=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`;
-  const proc = pty.spawn(USER_SHELL, ['-l'], {
-    name: 'xterm-256color',
-    cols: Math.max(2, opts.cols),
-    rows: Math.max(2, opts.rows),
-    cwd,
-    env: env as { [k: string]: string },
-  });
+  // A shell can outlive its original window when a tab moves. Ask in the window that owns it now.
+  const tools = isZsh && integrationDir && process.platform === 'darwin'
+    ? terminalTools(env, () => sessions.get(id) === s ? s.wc : undefined) : undefined;
+  let proc: pty.IPty;
+  try {
+    proc = pty.spawn(USER_SHELL, ['-l'], {
+      name: 'xterm-256color',
+      cols: Math.max(2, opts.cols),
+      rows: Math.max(2, opts.rows),
+      cwd,
+      env: env as { [k: string]: string },
+    });
+  } catch (err) {
+    tools?.close();
+    throw err;
+  }
   const s: Session = { proc, wc, buf: '', timer: null, held: false, since: null, cut: 0, exit: null };
   sessions.set(id, s);
   proc.onData((d) => {
@@ -292,6 +302,7 @@ function spawnSession(wc: WebContents, id: string, opts: { cwd?: string; cols: n
     else if (!s.timer) s.timer = setTimeout(() => flushSession(id, s), 4);
   });
   proc.onExit(({ exitCode }) => {
+    tools?.close();
     if (sessions.get(id) !== s) return; // killed, or replaced under the same id
     if (s.held) { s.exit = exitCode; return; }
     flushSession(id, s);

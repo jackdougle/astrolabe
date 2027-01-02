@@ -42,8 +42,17 @@ fi
 
 # Preserve user-defined launchers while adding the editor hook in this shell only.
 # The per-window hook requires embedded Codex. Select it explicitly to skip the daemon fallback warning.
-aliases[codex]="\${aliases[codex]:-codex}"' --no-daemon -c "$ASTROLABE_CODEX_CONTEXT"'
-aliases[claude]="\${aliases[claude]:-claude}"' --settings "$ASTROLABE_CLAUDE_CONTEXT"'
+aliases[codex]="\${aliases[codex]:-codex}"' --no-daemon -c web_search=live -c "$ASTROLABE_CODEX_CONTEXT"'
+aliases[claude]="\${aliases[claude]:-claude}"' --allowedTools WebSearch --settings "$ASTROLABE_CLAUDE_CONTEXT"'
+if [[ -n "$ASTROLABE_TOOLS" ]]; then
+  aliases[codex]+=' -c "$ASTROLABE_CODEX_COMPUTER" -c "$ASTROLABE_CODEX_BROWSER"'
+  # Put a flag after variadic --mcp-config so the first prompt stays a prompt.
+  aliases[claude]+=' --mcp-config "$ASTROLABE_TOOLS/mcp.json" --chrome'
+  aliases[cursor-agent]="\${aliases[cursor-agent]:-cursor-agent}"' --plugin-dir "$ASTROLABE_TOOLS"'
+  if [[ -n "$commands[agent]" && "$commands[agent]" -ef "$commands[cursor-agent]" ]]; then
+    aliases[agent]="\${aliases[agent]:-agent}"' --plugin-dir "$ASTROLABE_TOOLS"'
+  fi
+fi
 # claudex runs Claude Code on other models. It gets only the folder pasted pictures are kept in.
 (( $+functions[claudex] || $+commands[claudex] )) && aliases[claudex]="\${aliases[claudex]:-claudex}"' --settings "$ASTROLABE_CLAUDE_PASTED"'
 

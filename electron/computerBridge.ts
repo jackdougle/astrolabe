@@ -1,10 +1,11 @@
-// MCP over stdio for CLIs without Claude's in-process SDK transport. Each turn has its own
+// MCP over stdio for CLIs without Claude's in-process SDK transport. Each turn or terminal has its own
 // private directory, Unix socket and permissions. No listening TCP port or saved client config.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 
-export function computerBridge(provider: 'codex' | 'cursor', handle: (message: any) => Promise<any>) {
+type Handler = (message: any) => Promise<any>;
+export function computerSocket(connect: (over: () => boolean) => Handler, once: boolean) {
   // The per-user macOS temp path can exceed sockaddr_un.sun_path.
   const dir = fs.mkdtempSync('/private/tmp/astrolabe-mcp-');
   const socket = path.join(dir, 'computer.sock');
@@ -12,9 +13,9 @@ export function computerBridge(provider: 'codex' | 'cursor', handle: (message: a
   const args = ['-U', socket];
   const connections = new Set<net.Socket>();
   const server = net.createServer((client) => {
-    // Only the CLI's stdio adapter should have a connection. Stop accepting new clients
-    // as soon as it connects, before any permission can be granted.
-    server.close();
+    // Sidebar turns serve one client only. Terminal clients each get a fresh server and grants.
+    if (once) server.close();
+    const handle = connect(() => closed || client.destroyed);
     connections.add(client);
     client.on('close', () => connections.delete(client));
     client.on('error', () => client.destroy());
@@ -52,20 +53,32 @@ export function computerBridge(provider: 'codex' | 'cursor', handle: (message: a
   }
   server.on('error', close);
   try {
-    let flags: string[];
-    if (provider === 'codex') {
-      flags = ['-c', `mcp_servers.astrolabe_computer={command="${command}",args=${JSON.stringify(args)},tool_timeout_sec=300}`];
-    } else {
-      fs.mkdirSync(path.join(dir, '.cursor-plugin'));
-      fs.writeFileSync(
-        path.join(dir, '.cursor-plugin/plugin.json'),
-        JSON.stringify({ name: 'astrolabe-computer', version: '1.0.0', description: 'Mac tools for this sidebar turn', mcpServers: './mcp.json' })
-      );
-      fs.writeFileSync(path.join(dir, 'mcp.json'), JSON.stringify({ mcpServers: { astrolabe_computer: { command, args } } }));
-      flags = ['--plugin-dir', dir];
-    }
     server.listen(socket);
-    return { flags, close };
+    return { dir, command, args, close };
+  } catch (err) {
+    close();
+    throw err;
+  }
+}
+
+export function codexServer(name: string, { command, args }: { command: string; args: string[] }) {
+  return `mcp_servers.${name}={command=${JSON.stringify(command)},args=${JSON.stringify(args)},tool_timeout_sec=300}`;
+}
+
+export function cursorPlugin(dir: string, mcpServers: Record<string, { command: string; args: string[] }>) {
+  fs.mkdirSync(path.join(dir, '.cursor-plugin'));
+  fs.writeFileSync(path.join(dir, '.cursor-plugin/plugin.json'), JSON.stringify({
+    name: 'astrolabe-computer', version: '1.0.0', description: 'Astrolabe tools', mcpServers: './mcp.json',
+  }));
+  fs.writeFileSync(path.join(dir, 'mcp.json'), JSON.stringify({ mcpServers }));
+}
+
+export function computerBridge(provider: 'codex' | 'cursor', handle: Handler) {
+  const { dir, command, args, close } = computerSocket(() => handle, true);
+  try {
+    if (provider === 'codex') return { flags: ['-c', codexServer('astrolabe_computer', { command, args })], close };
+    cursorPlugin(dir, { astrolabe_computer: { command, args } });
+    return { flags: ['--plugin-dir', dir], close };
   } catch (err) {
     close();
     throw err;

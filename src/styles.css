@@ -6,6 +6,8 @@
   /* The interface's own face (monospaced). Words of the interface itself use it; captions and placeholders keep --ui. */
   --interface: var(--mono);
   --neon: #3FD8FF;
+  /* Several light themes share a white surface. Tint text boxes with their selection colour. */
+  --field-bg: color-mix(in srgb, var(--surface) 68%, var(--selection));
   --alpha-focused: 0.95;
   --alpha-unfocused: 0.89;
   --alpha: var(--alpha-focused);
@@ -39,7 +41,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
-input { font: inherit; color: inherit; }
+input { font: inherit; color: inherit; caret-color: var(--theme-accent); }
 kbd { font: calc(400 + var(--heavier)) 11px var(--mono); color: var(--faint); letter-spacing: 0.04em; }
 .ico { display: block; flex: none; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -151,7 +153,7 @@ body.is-resizing .zone { transition: none; }
 .tab-group > .toptab.is-shown + .tab-num { background: color-mix(in srgb, var(--surface) 55%, transparent); }
 body:not(.is-dragging-tab) .tab-group:not(.is-target):hover > .tab-num { background: transparent; }
 /* A tab's name being changed (double-click it, or right-click > Rename). */
-.tab-rename { flex: 1; min-width: 0; height: 18px; margin-left: -4px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg-deep); color: var(--text); font: inherit; outline: 0; -webkit-app-region: no-drag; user-select: text; }
+.tab-rename { flex: 1; min-width: 0; height: 18px; margin-left: -4px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--field-bg); color: var(--text); font: inherit; outline: 0; -webkit-app-region: no-drag; user-select: text; }
 /* The "…" at the end of a row too crowded to show every tab at a readable width: it moves on to the next section. */
 .tab-more { -webkit-app-region: no-drag; flex: none; margin-left: 8px; width: 27px; height: 26px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 22%, transparent); color: var(--dim); font: calc(400 + var(--heavier)) 12px var(--mono); letter-spacing: 1px; transition: color 0.15s ease, background-color 0.15s ease; }
 .tab-more:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 55%, transparent); }
@@ -402,9 +404,9 @@ body.is-dragging-files, body.is-dragging-files * { cursor: grabbing !important; 
 .tree-arrow.is-open { transform: rotate(90deg); }
 .tree-name { overflow: hidden; text-overflow: ellipsis; font-weight: calc(500 + var(--heavier)); }
 .tree-name.is-dir { color: inherit; }
-.tree-rename { flex: 1; min-width: 0; height: 19px; padding: 0 4px; margin-left: -5px; border-radius: 4px; border: 1px solid var(--accent); background: var(--bg-deep); outline: 0; font-weight: calc(500 + var(--heavier)); }
+.tree-rename { flex: 1; min-width: 0; height: 19px; padding: 0 4px; margin-left: -5px; border-radius: 4px; border: 1px solid var(--accent); background: var(--field-bg); outline: 0; font-weight: calc(500 + var(--heavier)); }
 
-.search-box { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 8px; padding: 0 4px 0 9px; height: 28px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.search-box { flex: none; display: flex; align-items: center; gap: 2px; margin: 0 8px; padding: 0 4px 0 9px; height: 28px; border-radius: var(--radius); background: var(--field-bg); border: 1px solid var(--line); }
 .search-box:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .search-box input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; }
 .search-box input::placeholder, .findbar input::placeholder, .palette input::placeholder { color: var(--faint); }
@@ -494,7 +496,7 @@ html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--
 .cmd-input.is-hidden { visibility: hidden; pointer-events: none; }
 /* Moved off its natural rows it sits over output, so give it something to hide that output with. */
 .cmd-input.is-floating { background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(16px); box-shadow: 0 -1px 0 var(--line); }
-.cmd-input::after { content: ""; position: absolute; left: 8px; bottom: 3px; width: 2px; height: calc(100% - var(--row, 17px) * 2 - 5px); min-height: 10px; border-radius: 1px; background: var(--accent); }
+.cmd-input::after { content: ""; position: absolute; left: 8px; bottom: 3px; width: 2px; height: calc(100% - var(--row, 17px) * 2 - 5px); min-height: 10px; border-radius: 1px; background: var(--theme-accent); }
 /* With your own prompt, the input is just the typing area at the shell's cursor. */
 .cmd-input.is-native { right: auto; min-height: var(--row, 17px); }
 .cmd-input.is-native::after, .cmd-input.is-native .cmd-chips { display: none; }
@@ -575,7 +577,7 @@ html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--
 /* An editor with no file in it asks for one. */
 .editor-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; color: var(--dim); }
 .editor-empty-title { color: var(--faint); font-size: 12px; letter-spacing: 0.04em; }
-.editor-empty input { width: min(100%, 26em); padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font: calc(400 + var(--heavier)) 13px var(--mono); outline: none; }
+.editor-empty input { width: min(100%, 26em); padding: 8px 12px; border-radius: 8px; background: var(--field-bg); border: 1px solid var(--line); color: var(--text); font: calc(400 + var(--heavier)) 13px var(--mono); outline: none; }
 .editor-empty input:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .editor-empty-hint { max-width: 34em; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
 .editor-empty-hint b { color: var(--dim); font-weight: calc(600 + var(--heavier)); }
@@ -584,7 +586,7 @@ html[data-theme="light"] { --editor-bg: color-mix(in srgb, var(--bg) 98%, var(--
 .graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .graph-top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .graph-top > * { pointer-events: auto; }
-.graph-find { width: 15em; padding: 5px 10px; border-radius: 7px; background: color-mix(in srgb, var(--surface) 85%, transparent); border: 1px solid var(--line); color: var(--text); font: calc(400 + var(--heavier)) 12px var(--mono); outline: none; }
+.graph-find { width: 15em; padding: 5px 10px; border-radius: 7px; background: color-mix(in srgb, var(--field-bg) 85%, transparent); border: 1px solid var(--line); color: var(--text); font: calc(400 + var(--heavier)) 12px var(--mono); outline: none; }
 .graph-find:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .graph-count { flex: 1; color: var(--faint); font-size: 11.5px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .graph-key { position: absolute; left: 12px; bottom: 30px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--dim); pointer-events: none; }
@@ -851,7 +853,7 @@ body.is-resizing .markdown, body.is-resizing .markdown * { cursor: col-resize; }
 .font-size-control button:first-child svg { rotate: 180deg; }
 .font-size-control button:hover:not(:disabled) { background: var(--surface-hi); color: var(--text); }
 .font-size-control button:disabled { opacity: 0.35; cursor: default; }
-.font-size-control input { width: 5.2ch; height: 22px; padding: 0 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-deep); color: var(--text); text-align: center; appearance: textfield; }
+.font-size-control input { width: 5.2ch; height: 22px; padding: 0 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--field-bg); color: var(--text); text-align: center; appearance: textfield; }
 .font-size-control input::-webkit-inner-spin-button, .font-size-control input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .shortcut-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 9px; }
 .shortcut-slot kbd { flex: 1; }
@@ -890,7 +892,7 @@ body.is-resizing .markdown, body.is-resizing .markdown * { cursor: col-resize; }
 .ask-box { position: absolute; z-index: 8; width: 320px; max-width: calc(100% - 16px); height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: 7px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 20px rgb(0 0 0 / 0.28); font: calc(400 + var(--heavier)) 12px/1.4 var(--mono); cursor: text; animation: link-box-in 0.18s var(--ease-out); transition: border-color 0.2s, background-color 0.2s; }
 .ask-box:hover { border-color: color-mix(in srgb, var(--line), var(--text) 25%); }
 .ask-box.is-typing { background: var(--surface); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-.ask-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--neon); }
+.ask-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--theme-accent); }
 .ask-input::placeholder { color: var(--faint); }
 .ask-input:focus-visible { outline: 0; }
 .ask-box:not(.is-typing) .ask-input { pointer-events: none; }
@@ -1116,9 +1118,9 @@ html[data-theme="light"] .agent-panel { --grid-minor: color-mix(in srgb, var(--n
 
 /* Glass, kept to the things that float over the panel: the box, the passage chip, your own messages and the chosen
    logo. A see-through fill that blurs what is behind it, a lit top edge and a soft shadow under it. */
-.agent-panel { --glass-fill: color-mix(in srgb, var(--surface) 62%, transparent); --glass-edge: color-mix(in srgb, var(--text) 9%, transparent);
+.agent-panel { --glass-fill: color-mix(in srgb, var(--field-bg) 62%, transparent); --glass-edge: color-mix(in srgb, var(--text) 9%, transparent);
   --glass-shine: color-mix(in srgb, #fff 7%, transparent); --glass-drop: rgba(0, 0, 0, 0.55); }
-html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--surface) 72%, transparent); --glass-shine: rgba(255, 255, 255, 0.9); --glass-drop: rgba(0, 0, 0, 0.12); }
+html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--field-bg) 72%, transparent); --glass-shine: rgba(255, 255, 255, 0.9); --glass-drop: rgba(0, 0, 0, 0.12); }
 
 /* The agents' logos and the +/× float over the top of the conversation, with no band or line of their own: each
    is its own small square. While nothing is under them the squares are bare (only the chosen logo shows its glass);
@@ -1161,7 +1163,7 @@ html[data-theme="light"] .agent-panel { --glass-fill: color-mix(in srgb, var(--s
 .agent-act { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--faint); transition: color 0.15s, background-color 0.15s; }
 .agent-act:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 /* One of your messages being changed in place. */
-.agent-edit-input { display: block; width: 100%; min-height: 1.4em; max-height: 40vh; padding: 0; border: 0; outline: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; background: transparent; color: var(--text); font: inherit; line-height: inherit; }
+.agent-edit-input { caret-color: var(--theme-accent); display: block; width: 100%; min-height: 1.4em; max-height: 40vh; padding: 0; border: 0; outline: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; background: transparent; color: var(--text); font: inherit; line-height: inherit; }
 .agent-msg.is-editing { box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--glass-edge)); }
 .agent-edit-bar { display: flex; justify-content: flex-end; gap: 4px; margin-top: 6px; }
 .agent-edit-btn { padding: 2px 8px; border-radius: 5px; color: var(--dim); font-size: 11px; }
@@ -1289,10 +1291,10 @@ html[data-theme="light"] .agent-md :is(strong, h1, h2, h3, h4, th) { -webkit-tex
 .agent-field.is-busy::before { opacity: 1; animation: ag-spin 4.2s linear infinite; }
 .agent-field:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 /* The box is an editable div of lines (lineBox.ts), growing with what is typed up to a third of the window. */
-.agent-input { position: relative; flex: none; min-width: 0; min-height: calc(1.55em + 4px); max-height: max(80px, 33.3vh); overflow-y: auto; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--neon);
+.agent-input { position: relative; flex: none; min-width: 0; min-height: calc(1.55em + 4px); max-height: max(80px, 33.3vh); overflow-y: auto; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 2px 0; caret-color: var(--theme-accent);
   white-space: pre-wrap; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; }
 .agent-field.has-caret .agent-input { caret-color: transparent; }
-.agent-field > .rich-caret { background: var(--neon); }
+.agent-field > .rich-caret { background: var(--theme-accent); }
 .agent-input.is-empty::before { content: attr(data-placeholder); position: absolute; top: 2px; left: 0; right: 0; pointer-events: none; color: color-mix(in srgb, var(--faint) 55%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Under the text, inside the same box: Edit and the model on the left, send on the right. */
 .agent-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: -5px; font-size: 11px; color: var(--faint); }
@@ -1392,11 +1394,11 @@ html.is-glass .rich pre { background: color-mix(in srgb, var(--bg-deep) 55%, tra
    sans (menus: the navigator's face), at full contrast (placeholders and shortcut hints stay grey); footnote cards keep the notes' font and colour, since what they show is note text. */
 :root { --float-fill: color-mix(in srgb, var(--surface) 60%, transparent); --float-edge: color-mix(in srgb, var(--text) 12%, transparent);
   --float-shine: color-mix(in srgb, #fff 10%, transparent); --float-drop: rgb(0 0 0 / 0.45); --float-hover: color-mix(in srgb, var(--text) 8%, transparent);
-  --float-bg: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), var(--float-fill); }
+  --float-top: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%); }
 html[data-theme="light"] { --float-fill: color-mix(in srgb, var(--surface) 66%, transparent); --float-shine: rgb(255 255 255 / 0.85); --float-drop: rgb(0 0 0 / 0.14);
   --float-hover: color-mix(in srgb, var(--text) 6%, transparent); }
 :is(.palette, .tooltip, .update-notice, .toast, .counts-pop, .hidden-pop, .fn-pop, .link-box, .findbar, .ask-box, .changes-bar, .tree-drag, .script-ask) {
-  background: var(--float-bg); border: 1px solid var(--float-edge); border-radius: 11px;
+  background: var(--float-top), var(--float-fill); border: 1px solid var(--float-edge); border-radius: 11px;
   -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
   box-shadow: inset 0 1px 0 var(--float-shine), 0 18px 50px -14px var(--float-drop); }
 :is(.palette, .tooltip, .update-notice, .toast, .counts-pop, .hidden-pop, .link-box, .findbar, .ask-box, .changes-bar, .tree-drag, .script-ask) { color: var(--text); font-family: var(--ui); }
@@ -1405,9 +1407,12 @@ html[data-theme="light"] { --float-fill: color-mix(in srgb, var(--surface) 66%, 
 :is(.palette, .hidden-pop) :is(.palette-row, .hidden-row) { color: var(--text); }
 /* Menus read in the navigator's face. A font row keeps its own face (set on the row). */
 :is(.palette, .hidden-pop, .agent-menu) { font-family: var(--interface); font-weight: calc(500 + var(--heavier)); }
-.palette { border-radius: 14px; background: linear-gradient(to bottom, color-mix(in srgb, #fff 4%, transparent), transparent 40%), color-mix(in srgb, var(--surface) 74%, transparent); }
+.palette { border-radius: 14px; background: var(--float-top), color-mix(in srgb, var(--surface) 74%, transparent); }
 .tooltip, .tree-drag { border-radius: 8px; }
-.ask-box.is-typing { background: var(--float-bg); }
+:is(.link-box, .findbar, .ask-box, .script-ask), .ask-box.is-typing {
+  background: var(--float-top), color-mix(in srgb, var(--field-bg) 66%, transparent); }
+.palette > input { background: color-mix(in srgb, var(--field-bg) 58%, transparent); }
+.agent-panel .agent-menu-find { background: var(--field-bg); }
 :is(.hidden-row:hover, .findbar button:hover, .update-x:hover, .palette-row.is-selected) { background: var(--float-hover); }
 
 /* ---------- The window's own edge is glass too, always ----------

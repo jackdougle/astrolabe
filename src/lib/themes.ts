@@ -121,7 +121,7 @@ export function applyTheme(t: Theme, accentColor?: string) {
   const vars: Record<string, string> = {
     bg: t.bg, 'bg-deep': t.bgDeep, surface: t.surface, 'surface-hi': t.surfaceHi, line: t.line,
     text: t.text, dim: t.dim, faint: t.faint, accent: /^#[0-9a-f]{6}$/i.test(accentColor ?? '') ? accentColor! : t.accent, ok: t.ok, err: t.err, info: t.info,
-    violet: t.violet, cyan: t.cyan, selection: t.selection,
+    violet: t.violet, cyan: t.cyan, selection: t.selection, 'theme-accent': t.accent,
     'bold-color': t.emphasis?.bold ?? 'inherit', 'italic-color': t.emphasis?.italic ?? 'inherit',
     'link-color': t.emphasis?.link ?? t.info, 'underline-color': t.emphasis?.underline ?? '',
   };
